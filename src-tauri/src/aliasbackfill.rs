@@ -1503,6 +1503,7 @@ mod tests {
             blocker.execute_batch("ROLLBACK").unwrap();
             took
         };
+        let started = std::time::Instant::now();
         let out = run_with(
             &conn,
             &zips,
@@ -1511,13 +1512,20 @@ mod tests {
             |_| Ok(()),
             limits,
         );
+        let locked_at = catalog.locked_at.get().expect("the lock was taken");
+        // The run's time limit counts from the start, so a second wait could be cut short if
+        // the lookup and hashing before the lock used most of it. Only with room for two whole
+        // waits left does a short time prove there was one.
+        let room = limits.time.saturating_sub(locked_at - started);
+        assert!(
+            room > (limits.db_wait + one_wait) * 2,
+            "setup used {:?} of {:?}: too little left to tell one wait from two",
+            locked_at - started,
+            limits.time
+        );
         // Timed from the lock, not the start: the name lookup and hashing before it can take
         // most of a second on a busy runner, which once broke this bound with only one wait.
-        let took = catalog
-            .locked_at
-            .get()
-            .expect("the lock was taken")
-            .elapsed();
+        let took = locked_at.elapsed();
         // One wait; a second would make it at least twice that.
         let most = one_wait + one_wait / 2 + std::time::Duration::from_millis(150);
         assert!(took < most, "{took:?} (one wait: {one_wait:?})");
