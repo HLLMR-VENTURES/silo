@@ -251,6 +251,15 @@ fn collect_savegames(user_dir: &Path, strict: bool) -> Result<Vec<Savegame>, Str
             continue;
         };
         let xml_path = entry.path().join("careerSavegame.xml");
+        // Strict: only a careerSavegame.xml that isn't there means "not a savegame"; one that
+        // can't be looked at is an error, not a save to leave out.
+        if strict {
+            match std::fs::metadata(&xml_path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("{}: {e}", xml_path.display())),
+                Ok(_) => {}
+            }
+        }
         if let Some(save) = read_save(&xml_path, index, &folder) {
             out.push(save);
         }
@@ -528,6 +537,21 @@ mod tests {
         let missing = root.join("not-here");
         assert!(list_savegames_strict(&missing).is_err());
         assert!(list_savegames(&missing).is_empty());
+        // A save whose careerSavegame.xml can't be looked at is an error there too, not a save
+        // to leave out (Unix: a folder without search permission).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = root.join("savegame1");
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let strict = list_savegames_strict(&root);
+            // Root can look anyway; otherwise the listing must refuse.
+            let can_look = std::fs::metadata(locked.join("careerSavegame.xml")).is_ok();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            if !can_look {
+                assert!(strict.is_err(), "{strict:?}");
+            }
+        }
         assert_eq!(saves[1].folder, "savegame2");
         assert!(saves[1].mods.is_empty(), "no partial mod list");
         assert!(saves[1].error.as_deref().unwrap().contains("cut off"));

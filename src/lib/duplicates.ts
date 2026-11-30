@@ -82,9 +82,12 @@ export interface SameModLike extends CopyLike {
 export interface PossibleGroup<M extends SameModLike> {
   /** The sorted tech names, joined: what "Not the same mod" remembers. */
   key: string;
-  /** Every readable scanned copy of those tech names, in scan order, whatever its title: more
-   *  than one can share a tech name, and which of those loads is judged across all of them. */
+  /** Every readable scanned copy of those tech names, in scan order, whatever its title: what
+   *  the note lists and Keep this one chooses from. */
   copies: M[];
+  /** Every scanned copy of those tech names, unreadable ones too: which copy of a name loads is
+   *  judged across all of them. */
+  scanned: M[];
 }
 
 /** Title or author, compared without case, spacing or Unicode-form differences. */
@@ -130,14 +133,19 @@ export function possiblySameMod<M extends SameModLike>(
   for (const copies of groups.values()) {
     const names = new Set(copies.map((c) => c.techName));
     if (names.size < 2) continue;
-    if (copies.some((c) => c.dependencies.some((d) => d !== c.techName && names.has(d)))) continue;
     const key = sameModKey([...names]);
     if (!notSame.has(key)) byKey.set(key, names);
   }
-  return [...byKey].map(([key, names]) => ({
-    key,
-    copies: mods.filter((m) => !m.error && names.has(m.techName)),
-  }));
+  const out: PossibleGroup<M>[] = [];
+  for (const [key, names] of byKey) {
+    const scanned = mods.filter((m) => names.has(m.techName));
+    const copies = scanned.filter((m) => !m.error);
+    // An add-on that names its base mod isn't a copy of it: checked over every copy listed, a
+    // differently titled one included, so Keep this one never offers to remove a needed mod.
+    if (copies.some((c) => c.dependencies.some((d) => d !== c.techName && names.has(d)))) continue;
+    out.push({ key, copies, scanned });
+  }
+  return out;
 }
 
 /** Where "Not the same mod" answers are kept, in localStorage. */
@@ -199,7 +207,7 @@ export interface LostName {
 
 /**
  * The tech names Keep this one takes out of the library (#484): those of the copies going whose
- * name no other copy keeps (the kept one, or any copy outside the removal). A save names its mods
+ * name no other readable copy keeps (the kept one, or any copy outside the removal). A save names its mods
  * by tech name, so each comes with the saves that use it.
  * @param removing the copies the removal plan takes out
  * @param all every scanned copy
@@ -207,13 +215,14 @@ export interface LostName {
  */
 export function namesLost(
   removing: readonly CopyLike[],
-  all: readonly CopyLike[],
+  all: readonly (CopyLike & { error?: string | null })[],
   saves: readonly SaveLike[] | null,
 ): LostName[] {
   const going = new Set(removing.map((m) => m.path));
   const names = [...new Set(removing.map((m) => m.techName))];
+  // A copy that couldn't be read keeps no name: the game can't load it either.
   return names
-    .filter((t) => !all.some((m) => m.techName === t && !going.has(m.path)))
+    .filter((t) => !all.some((m) => m.techName === t && !going.has(m.path) && !m.error))
     .map((techName) => ({
       techName,
       saves: savesUsing(techName, (saves ?? []).filter((s) => !s.error)),

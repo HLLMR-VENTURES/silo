@@ -72,7 +72,7 @@ describe("possiblySameMod (#484)", () => {
     const a = mod("FS25_Foo", "Foo Loader", "Jane");
     const b = mod("FS25_Foo_v2", " foo  loader ", "JANE");
     const other = mod("FS25_Bar", "Bar", "Jane");
-    expect(possiblySameMod([a, other, b])).toEqual([{ key: "FS25_Foo|FS25_Foo_v2", copies: [a, b] }]);
+    expect(possiblySameMod([a, other, b])).toEqual([{ key: "FS25_Foo|FS25_Foo_v2", copies: [a, b], scanned: [a, b] }]);
   });
 
   it("leaves out one tech name found twice (that's More than one copy), and different authors", () => {
@@ -86,7 +86,9 @@ describe("possiblySameMod (#484)", () => {
     const zip = mod("FS25_Foo", "Foo", "Jane");
     const folder = mod("FS25_Foo", "Foo", "Jane", { path: "C:/mods/FS25_Foo" });
     const renamed = mod("FS25_Foo (1)", "Foo", "Jane");
-    expect(possiblySameMod([zip, folder, renamed])).toEqual([{ key: "FS25_Foo|FS25_Foo (1)", copies: [zip, folder, renamed] }]);
+    expect(possiblySameMod([zip, folder, renamed])).toEqual([
+      { key: "FS25_Foo|FS25_Foo (1)", copies: [zip, folder, renamed], scanned: [zip, folder, renamed] },
+    ]);
   });
 
   it("leaves out mods with no title or author, unreadable ones, and an add-on that needs its base mod", () => {
@@ -103,7 +105,14 @@ describe("possiblySameMod (#484)", () => {
     const newA = mod("FS25_A", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_A.zip" });
     const b = mod("FS25_B", "Foo", "Jane");
     const broken = mod("FS25_A", null, null, { path: "C:/lib/bad/FS25_A.zip", error: "invalid zip" });
-    expect(possiblySameMod([oldA, newA, b, broken])).toEqual([{ key: "FS25_A|FS25_B", copies: [oldA, newA, b] }]);
+    expect(possiblySameMod([oldA, newA, b, broken])).toEqual([{ key: "FS25_A|FS25_B", copies: [oldA, newA, b], scanned: [oldA, newA, b, broken] }]);
+  });
+
+  it("leaves out the group when a differently titled copy needs another of its mods", () => {
+    const oldA = mod("FS25_A", "Foo", "Jane", { path: "C:/lib/old/FS25_A.zip" });
+    const b = mod("FS25_B", "Foo", "Jane");
+    const newA = mod("FS25_A", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_A.zip", dependencies: ["FS25_B"] });
+    expect(possiblySameMod([oldA, b, newA])).toEqual([]);
   });
 
   it("lists one set of tech names once, even when its copies carry two titles", () => {
@@ -111,7 +120,9 @@ describe("possiblySameMod (#484)", () => {
     const oldB = mod("FS25_B", "Foo", "Jane", { path: "C:/lib/old/FS25_B.zip" });
     const newA = mod("FS25_A", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_A.zip" });
     const newB = mod("FS25_B", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_B.zip" });
-    expect(possiblySameMod([oldA, oldB, newA, newB])).toEqual([{ key: "FS25_A|FS25_B", copies: [oldA, oldB, newA, newB] }]);
+    expect(possiblySameMod([oldA, oldB, newA, newB])).toEqual([
+      { key: "FS25_A|FS25_B", copies: [oldA, oldB, newA, newB], scanned: [oldA, oldB, newA, newB] },
+    ]);
   });
 
   it("leaves out a set the user called Not the same mod, until a copy under a new name joins it", () => {
@@ -159,6 +170,13 @@ describe("namesLost (#484)", () => {
     expect(namesLost([b], [a, b], saves)).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: true }]);
     expect(namesLost([b], [a, b], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false }]);
     expect(namesLost([b], [a, b], null)).toEqual([{ techName: "FS25_B", saves: [], unknown: true }]);
+  });
+
+  it("an unreadable copy left behind keeps no name", () => {
+    const a = c("FS25_A", "C:/mods/FS25_A.zip");
+    const b = c("FS25_B", "C:/lib/FS25_B.zip");
+    const brokenB = { ...c("FS25_B", "C:/lib/bad/FS25_B.zip"), error: "invalid zip" };
+    expect(namesLost([b], [a, b, brokenB], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false }]);
   });
 
   it("leaves out a name another copy keeps, outside the removal or the kept one", () => {

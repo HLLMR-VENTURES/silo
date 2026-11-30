@@ -32,7 +32,7 @@
       /** Mods found more than once (#423): the game loads only one copy. */
       duplicates?: { techName: string; copies: ModEntry[] }[];
       /** One title and author under different file names (#484): a guess, so a note. */
-      possiblySame?: { key: string; copies: ModEntry[] }[];
+      possiblySame?: { key: string; copies: ModEntry[]; scanned?: ModEntry[] }[];
     };
     /** The savegames that use a tech name ("My Farm (slot 2)"), for the possibly-same note. */
     savesUsing?: (techName: string) => string[];
@@ -268,7 +268,7 @@
               <li class="copy">
                 <span class="copy-what">
                   <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if loadedCopy(
-                    g.copies.filter((o) => o.techName === c.techName),
+                    (g.scanned ?? g.copies).filter((o) => o.techName === c.techName),
                     loadsNow,
                   ) === c}<span class="loads">{" · on"}</span>{/if}{#if saves.length > 0}<span class="loads"
                       >{` · used by ${saves.join(", ")}`}</span
