@@ -108,7 +108,7 @@
   {#if health.missingDeps.length > 0}
     <h4 class="hz-group">Missing a required mod ({formatCount(health.missingDeps.length)})</h4>
     <ul class="rows">
-      {#each health.missingDeps as d (d.mod.techName)}
+      {#each health.missingDeps as d (d.mod.path)}
         <li class="hz-row">
           <div class="hz-name">{name(d.mod)}</div>
           <p class="hz-detail">
@@ -168,7 +168,7 @@
   {#if health.corrupt.length > 0}
     <h4 class="hz-group">Can't be read ({formatCount(health.corrupt.length)})</h4>
     <ul class="rows">
-      {#each health.corrupt as m (m.techName)}
+      {#each health.corrupt as m (m.path)}
         <li class="hz-row">
           <div class="hz-name">{name(m)}</div>
           <p class="hz-detail">Silo couldn't open this file, so the game probably can't either. {m.error}</p>
@@ -186,7 +186,7 @@
   {#if health.ignored.length > 0}
     <h4 class="hz-group">Ignored by the game: the file name ({formatCount(health.ignored.length)})</h4>
     <ul class="rows">
-      {#each health.ignored as m (m.techName)}
+      {#each health.ignored as m (m.path)}
         <li class="hz-row">
           <div class="hz-name">{name(m)}</div>
           <p class="hz-detail">

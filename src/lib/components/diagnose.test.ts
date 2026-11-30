@@ -191,6 +191,23 @@ describe("Problems", () => {
     expect(within(copies[1]).queryByRole("button", { name: "Keep this one" })).toBeNull();
   });
 
+  it("lists two copies of one name in each group without a key clash (#484)", () => {
+    const zip = entry("FS25_Foo (1)", { path: "C:/mods/FS25_Foo (1).zip", ignoredDigitPrefix: true, error: "invalid zip", dependencies: ["FS25_Base"] });
+    const folder = entry("FS25_Foo (1)", { path: "C:/mods/FS25_Foo (1)", ignoredDigitPrefix: true, error: "invalid zip", dependencies: ["FS25_Base"] });
+    render(ProblemsPanel, {
+      health: {
+        missingDeps: [{ mod: zip, missing: ["FS25_Base"] }, { mod: folder, missing: ["FS25_Base"] }],
+        corrupt: [zip, folder],
+        ignored: [zip, folder],
+        foreign: [],
+      },
+      onResolveForeign: vi.fn(),
+    });
+    expect(screen.getAllByText(/only accepts letters, numbers and _/)).toHaveLength(2);
+    expect(screen.getAllByText(/Silo couldn't open this file/)).toHaveLength(2);
+    expect(screen.getAllByText(/which isn't in your library/)).toHaveLength(2);
+  });
+
   it("explains a file name the game skips for a character, not only a leading number (#484)", () => {
     render(ProblemsPanel, {
       health: { missingDeps: [], corrupt: [], ignored: [entry("FS25_Foo (1)", { ignoredDigitPrefix: true })], foreign: [] },
