@@ -8,6 +8,7 @@ import { tick } from "svelte";
 import ModDetail from "../ModDetail.svelte";
 import DrawerHarness from "./__tests__/DrawerHarness.svelte";
 import { setVerdict } from "../../provenanceCache.svelte";
+import { fileDateLabel } from "../../format";
 import {
   catalogCheckUpdates,
   catalogDetailByTech,
@@ -389,6 +390,21 @@ describe("drawer actions", () => {
     expect(screen.getByRole("button", { name: "Copy Mod ID" })).toBeInTheDocument();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent?.trim());
     expect(headings).toEqual(["Details", "Integrity", "Source and updates", "My notes", "Category"]);
+  });
+});
+
+describe("drawer Details (#482)", () => {
+  it("shows the file's Date modified, and leaves the row out when the scan couldn't read it", async () => {
+    const ms = Date.UTC(2026, 10, 29, 22, 47);
+    const { unmount } = render(ModDetail, props(entry(6, { mtimeMs: ms })));
+    await settle();
+    const row = screen.getByText("Date modified").parentElement!;
+    expect(within(row).getByText(fileDateLabel(ms)!)).toBeInTheDocument();
+    unmount();
+
+    render(ModDetail, props(entry(7, { mtimeMs: 0 })));
+    await settle();
+    expect(screen.queryByText("Date modified")).not.toBeInTheDocument();
   });
 });
 
