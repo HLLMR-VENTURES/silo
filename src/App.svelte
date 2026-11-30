@@ -38,6 +38,7 @@
     flatten,
     clearScanCache,
     getSavegames,
+    getSavegamesChecked,
     gameFiles,
     backupSavegame,
     detectConflicts,
@@ -160,7 +161,7 @@
   import { createScanSettler, focusRescanAllowed, rescanGate, waitWhile } from "./lib/state/rescanGate";
   import { describeError, formatDetail, isWindowsPlatform, MOVE_UNFINISHED_COPY } from "./lib/errorCopy";
   import { keepConfirmText, removeConfirmText, removedText, removeVerb } from "./lib/removeMods";
-  import { copyPlace, duplicateCopies } from "./lib/duplicates";
+  import { copyPlace, duplicateCopies, loadNotSame, namesLost, possiblySameMod, saveNotSame, savesUsing } from "./lib/duplicates";
   import { foreignChecker } from "./lib/noteRescan";
   import {
     info,
@@ -533,6 +534,14 @@
   const isOn = (m: ModEntry) => rowActive(m, activeSet, shadowed);
 
   let savegames = $state<Savegame[]>([]);
+  /** Possibly-same groups the user answered "Not the same mod" for (#484), kept in localStorage. */
+  let notSameMod = $state<Set<string>>(loadNotSame());
+  function markNotSame(key: string) {
+    const next = new Set(notSameMod);
+    next.add(key);
+    notSameMod = next;
+    saveNotSame(next);
+  }
   let conflicts = $state<Conflict[]>([]);
   let conflictTimer: ReturnType<typeof setTimeout> | undefined;
   // A silo://collection?url=… deep link: opens Mod sets → Open a shared set with a preview.
@@ -829,7 +838,7 @@
   }
 
   // Library health: missing dependencies, corrupt/unreadable mods, and mods the
-  // game silently ignores (name starts with a digit).
+  // game silently ignores for their name (a leading digit or another character, #484).
   const health = $derived.by(() => {
     const lib = new Set(mods.map((m) => m.techName));
     const missingDeps: { mod: ModEntry; missing: string[] }[] = [];
@@ -849,7 +858,15 @@
           foreignFiles.map((f) => f.fileName),
         )
       : [];
-    return { missingDeps, corrupt, ignored, foreign: foreignFiles, duplicates };
+    // One title and author under different file names (#484): a note, not counted in healthCount.
+    const possiblySame = foreignChecked
+      ? possiblySameMod(
+          mods,
+          notSameMod,
+          foreignFiles.map((f) => f.fileName),
+        )
+      : [];
+    return { missingDeps, corrupt, ignored, foreign: foreignFiles, duplicates, possiblySame };
   });
   const healthCount = $derived(
     health.missingDeps.length +
@@ -951,7 +968,7 @@
     for (const d of health.missingDeps) {
       L.push(`- Missing dependency: ${d.mod.title ?? d.mod.techName} needs ${d.missing.join(", ")}`);
     }
-    for (const m of health.ignored) L.push(`- Ignored (digit prefix): ${m.techName}`);
+    for (const m of health.ignored) L.push(`- Ignored (file name): ${m.techName}`);
     for (const m of health.corrupt) L.push(`- Corrupt: ${m.techName}: ${m.error}`);
     for (const f of health.foreign)
       L.push(`- Foreign file at a managed name: ${f.fileName} (isn't Silo's, left untouched)`);
@@ -2779,6 +2796,15 @@
     const removing = plan.items.map((p) => ({ ...p, title: titles.get(p.path) ?? null }));
     // Keeping one copy of a mod (#423): which stays, which go, and what's on afterwards.
     const byPath = new Map(list.map((m) => [m.path, m]));
+    // Copies under another tech name (#484): a save names its mods by tech name, so the saves that
+    // use a name with no copy left lose it. Read the saves now, not from the last listing.
+    const going = plan.items.map((p) => byPath.get(p.path)).filter((m): m is ModEntry => !!m);
+    let lost: ReturnType<typeof namesLost> = [];
+    if (keep && going.some((m) => m.techName !== keep.techName)) {
+      // null when Silo couldn't look at every save: the confirmation then says to check.
+      const saves = await getSavegamesChecked().catch(() => null);
+      lost = namesLost(going, mods, saves);
+    }
     const text = keep
       ? keepConfirmText(
           {
@@ -2791,9 +2817,15 @@
           // `on` from the plan: what carrying it out parks (or bins from the mods folder).
           plan.items.map((p) => {
             const m = byPath.get(p.path);
-            return { fileName: p.fileName, place: m ? copyPlace(m) : "", on: p.on };
+            return {
+              fileName: p.fileName,
+              place: m ? copyPlace(m) : "",
+              on: p.on,
+              otherName: !!m && m.techName !== keep.techName,
+            };
           }),
           windows,
+          lost,
         )
       : removeConfirmText(removing, windows);
     if (!(await safeFirstDialog(text, { safe: "Cancel", verb: removeVerb(windows) }))) return;
@@ -4723,6 +4755,8 @@
               lockReason={fgLock.reason}
               loadsNow={isOn}
               onKeepCopy={(keep, others) => void removeMods(others, keep)}
+              savesUsing={(t) => savesUsing(t, savegames)}
+              onNotSame={markNotSame}
             />
           </ViewBoundary>
         {/snippet}

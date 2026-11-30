@@ -5,12 +5,13 @@
   //   <ProblemsPanel {health} isActive={(t) => active.has(t)} onFindInBrowse={find}
   //     onShowFile={reveal} onPark={park} onResolveForeign={resolveForeign} />
   // Groups: missing a required mod [Find in Browse], can't be read [Show file] [Park], ignored
-  // by the game because the name starts with a digit [Show file], and a different build in the
-  // mods folder [Use this version] [Keep Silo's].
+  // by the game for its file name [Show file], and a different build in the
+  // mods folder [Use this version] [Keep Silo's]. Last, a note that isn't counted as a problem:
+  // possibly the same mod under different file names (#484) [Keep this one] [Not the same mod].
   import Button from "../../ui/Button.svelte";
   import { formatCount, plural } from "../../plural";
   import type { ModEntry } from "../../types";
-  import { displayVersion, fileDateLabel } from "../../format";
+  import { displayVersion, fileDateLabel, gameSkipsName } from "../../format";
 
   interface ForeignFile {
     techName: string;
@@ -30,7 +31,13 @@
       foreign: ForeignFile[];
       /** Mods found more than once (#423): the game loads only one copy. */
       duplicates?: { techName: string; copies: ModEntry[] }[];
+      /** One title and author under different file names (#484): a guess, so a note. */
+      possiblySame?: { key: string; copies: ModEntry[]; scanned?: ModEntry[] }[];
     };
+    /** The savegames that use a tech name ("My Farm (slot 2)"), for the possibly-same note. */
+    savesUsing?: (techName: string) => string[];
+    /** The user says a possibly-same group isn't one mod: hide it for good (by its key). */
+    onNotSame?: (key: string) => void;
     /** Whether this copy is the one the game loads now. */
     loadsNow?: (m: ModEntry) => boolean;
     /** Keep `keep` and remove the other copies (App confirms; they go to the Recycle Bin). */
@@ -55,8 +62,11 @@
     lockReason = "",
     loadsNow = () => false,
     onKeepCopy,
+    savesUsing = () => [],
+    onNotSame,
   }: Props = $props();
   const duplicates = $derived(health.duplicates ?? []);
+  const possiblySame = $derived(health.possiblySame ?? []);
   const entry = (m: ModEntry) => entryName(m.path);
 
   const total = $derived(
@@ -98,7 +108,7 @@
   {#if health.missingDeps.length > 0}
     <h4 class="hz-group">Missing a required mod ({formatCount(health.missingDeps.length)})</h4>
     <ul class="rows">
-      {#each health.missingDeps as d (d.mod.techName)}
+      {#each health.missingDeps as d (d.mod.path)}
         <li class="hz-row">
           <div class="hz-name">{name(d.mod)}</div>
           <p class="hz-detail">
@@ -135,10 +145,10 @@
               {@const date = fileDateLabel(c.mtimeMs)}
               <li class="copy">
                 <span class="copy-what">
-                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}
-                    · modified {date}{/if}{#if loadedCopy(g.copies, loadsNow) === c}<span class="loads">
-                      · the game loads this one</span
-                    >{/if}
+                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if loadedCopy(
+                    g.copies,
+                    loadsNow,
+                  ) === c}<span class="loads">{" · the game loads this one"}</span>{/if}
                 </span>
                 {#if onKeepCopy}
                   <Button
@@ -158,7 +168,7 @@
   {#if health.corrupt.length > 0}
     <h4 class="hz-group">Can't be read ({formatCount(health.corrupt.length)})</h4>
     <ul class="rows">
-      {#each health.corrupt as m (m.techName)}
+      {#each health.corrupt as m (m.path)}
         <li class="hz-row">
           <div class="hz-name">{name(m)}</div>
           <p class="hz-detail">Silo couldn't open this file, so the game probably can't either. {m.error}</p>
@@ -174,14 +184,20 @@
   {/if}
 
   {#if health.ignored.length > 0}
-    <h4 class="hz-group">Ignored by the game: the name starts with a number ({formatCount(health.ignored.length)})</h4>
+    <h4 class="hz-group">Ignored by the game: the file name ({formatCount(health.ignored.length)})</h4>
     <ul class="rows">
-      {#each health.ignored as m (m.techName)}
+      {#each health.ignored as m (m.path)}
         <li class="hz-row">
           <div class="hz-name">{name(m)}</div>
           <p class="hz-detail">
-            The game skips any mod whose file name starts with a number, like <code>{m.techName}</code>. Renaming the file
-            would change its Mod ID, so ask its author for a fixed build.
+            {#if /^[0-9]/.test(m.techName)}
+              The game skips any mod whose file name starts with a number, like <code>{m.techName}</code>. Renaming the file
+              would change its Mod ID, so ask its author for a fixed build.
+            {:else}
+              The game only accepts letters, numbers and _ in a mod's file name, so it skips <code>{m.techName}</code>. If
+              it's a second download of a mod you have (Windows adds " (1)"), remove it; otherwise rename it to the name its
+              author gave it.
+            {/if}
           </p>
           {#if onShowFile}
             <div class="hz-actions">
@@ -235,6 +251,51 @@
               </Button>
             {/if}
           </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if possiblySame.length > 0}
+    <h4 class="hz-group">Note: possibly the same mod ({formatCount(possiblySame.length)})</h4>
+    <ul class="rows">
+      {#each possiblySame as g (g.key)}
+        <li class="hz-row note">
+          <div class="hz-name">{name(g.copies[0])}</div>
+          <p class="hz-detail">
+            These have the same title and author but different file names, so the game treats them as different mods
+            and loads each one that's on. If one is an older download of the other, keep the one you want; the others go
+            to the Recycle Bin.
+          </p>
+          <ul class="copies">
+            {#each g.copies as c (c.path)}
+              {@const date = fileDateLabel(c.mtimeMs)}
+              {@const saves = savesUsing(c.techName)}
+              {@const skipped = c.ignoredDigitPrefix || gameSkipsName(c.techName)}
+              <li class="copy">
+                <span class="copy-what">
+                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if skipped}<span class="loads">{" · the game skips this name"}</span>{:else if loadedCopy(
+                    (g.scanned ?? g.copies).filter((o) => o.techName === c.techName),
+                    loadsNow,
+                  ) === c}<span class="loads">{" · on"}</span>{/if}{#if saves.length > 0}<span class="loads"
+                      >{` · used by ${saves.join(", ")}`}</span
+                    >{/if}
+                </span>
+                {#if onKeepCopy && !skipped}
+                  <Button
+                    size="sm"
+                    disabled={!!lockReason}
+                    onclick={() => onKeepCopy(c, g.copies.filter((o) => o.path !== c.path))}>Keep this one</Button
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if onNotSame}
+            <div class="hz-actions">
+              <Button size="sm" onclick={() => onNotSame(g.key)}>Not the same mod</Button>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -305,6 +366,10 @@
     gap: 6px;
     flex-wrap: wrap;
     margin-top: 8px;
+  }
+  .hz-row.note {
+    border-left-color: var(--info);
+    background: var(--info-soft);
   }
   .copies {
     list-style: none;

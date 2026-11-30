@@ -95,6 +95,53 @@ describe("removedText", () => {
 });
 
 describe("keepConfirmText (#423)", () => {
+  it("names the savegames that use a name the removal leaves with no copy (#484)", () => {
+    const keep = { fileName: "FS25_Foo_v2.zip", place: "in your mods folder", loose: true, on: true };
+    const going = [
+      { fileName: "FS25_Foo.zip", place: "in your library, Vehicles", on: false, otherName: true },
+      { fileName: "FS25_Foo (1).zip", place: "in your mods folder", on: true, otherName: true },
+    ];
+    const text = keepConfirmText(keep, going, true, [
+      { techName: "FS25_Foo", saves: ["My Farm (slot 1)", "Third (slot 3)"], unknown: false },
+      { techName: "FS25_Foo (1)", saves: [], unknown: false },
+    ]);
+    expect(text).toContain(
+      "The copy you keep stays in your mods folder, so the game loads it. My Farm (slot 1), Third (slot 3) use FS25_Foo by that name, so the game will say it's missing when you load those saves. If Windows",
+    );
+    expect(text).not.toContain("FS25_Foo (1) by that name");
+    const single = keepConfirmText(keep, going.slice(0, 1), true, [{ techName: "FS25_Foo", saves: ["My Farm (slot 1)"], unknown: false }]);
+    expect(single).toContain("My Farm (slot 1) uses FS25_Foo by that name, so the game will say it's missing when you load that save.");
+  });
+
+  it("names the mods that need a name the removal leaves with no copy (#484)", () => {
+    const keep = { fileName: "FS25_Base_v2.zip", place: "in your mods folder", loose: true, on: true };
+    const going = [{ fileName: "FS25_Base.zip", place: "in your mods folder", on: true, otherName: true }];
+    expect(keepConfirmText(keep, going, true, [{ techName: "FS25_Base", saves: [], unknown: false, neededBy: ["Add-on"] }])).toContain(
+      "Add-on needs FS25_Base, so the game won't load it without it.",
+    );
+    expect(
+      keepConfirmText(keep, going, true, [{ techName: "FS25_Base", saves: [], unknown: false, neededBy: ["Add-on", "Other"] }]),
+    ).toContain("Add-on, Other need FS25_Base, so the game won't load them without it.");
+  });
+
+  it("says when not every save could be read (#484)", () => {
+    const keep = { fileName: "FS25_Foo_v2.zip", place: "in your mods folder", loose: true, on: true };
+    const going = [{ fileName: "FS25_Foo.zip", place: "in your mods folder", on: false, otherName: true }];
+    expect(keepConfirmText(keep, going, true, [{ techName: "FS25_Foo", saves: [], unknown: true }])).toContain(
+      "Silo couldn't read every savegame, so check that none uses FS25_Foo before you load it.",
+    );
+    expect(keepConfirmText(keep, going, true, [{ techName: "FS25_Foo", saves: ["My Farm (slot 1)"], unknown: true }])).toContain(
+      "uses FS25_Foo by that name, so the game will say it's missing when you load that save. Silo couldn't read every other savegame, so check that none uses FS25_Foo before you load it.",
+    );
+  });
+
+  it("an on copy under another name says nothing about whether the kept one loads (#484)", () => {
+    const keep = { fileName: "FS25_Foo.zip", place: "in your library, Tools", loose: false, on: null };
+    const other = { fileName: "FS25_Foo_v2.zip", place: "in your mods folder", on: true, otherName: true };
+    expect(keepConfirmText(keep, [other], true)).toContain("Afterwards, check in the Library whether the mod is on.");
+    expect(keepConfirmText({ ...keep, on: false }, [other], true)).toContain("The copy you keep stays parked.");
+  });
+
   const lib = { fileName: "FS25_Foo.zip", place: "in your library, Vehicles", loose: false, on: false };
   const folder = { fileName: "FS25_Foo", place: "in your mods folder", on: true };
 

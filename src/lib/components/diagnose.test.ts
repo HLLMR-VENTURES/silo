@@ -3,7 +3,7 @@
 // run (actions on a named mod, the crash notice's Find the problem mod) and the bisection finish
 // that puts the mods back and parks the culprit.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { render, screen, waitFor, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import ConflictsPanel from "./panels/ConflictsPanel.svelte";
 import ProblemsPanel from "./panels/ProblemsPanel.svelte";
@@ -132,6 +132,105 @@ function entry(techName: string, over: Partial<ModEntry> = {}): ModEntry {
 }
 
 describe("Problems", () => {
+  it("notes a possibly-same mod without counting it, with each copy's saves, Keep this one and Not the same mod (#484)", async () => {
+    const user = userEvent.setup();
+    const old = entry("FS25_Foo", { title: "Foo", path: "C:/mods/archive/Tools/FS25_Foo.zip", organized: true, version: "1.0.0.0", mtimeMs: 0 });
+    const renamed = entry("FS25_Foo_v2", { title: "Foo", path: "C:/mods/FS25_Foo_v2.zip", organized: false, version: "2.0.0.0", mtimeMs: 0 });
+    const onKeepCopy = vi.fn();
+    const onNotSame = vi.fn();
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo_v2", copies: [old, renamed] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: (m: ModEntry) => m.path === renamed.path,
+      savesUsing: (t: string) => (t === "FS25_Foo" ? ["My Farm (slot 1)"] : []),
+      onKeepCopy,
+      onNotSame,
+    });
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Nothing needs attention");
+    expect(screen.getByRole("heading", { level: 4 })).toHaveTextContent("Note: possibly the same mod (1)");
+    expect(screen.getByText(/same title and author but different file names/)).toBeInTheDocument();
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[0].querySelector(".copy-what")!.textContent).toBe("FS25_Foo.zip, in your library, Tools, 1.0.0.0 · used by My Farm (slot 1)");
+    expect(copies[0]).not.toHaveTextContent("· on");
+    expect(copies[1].querySelector(".copy-what")!.textContent).toBe("FS25_Foo_v2.zip, in your mods folder, 2.0.0.0 · on");
+    expect(copies[1]).not.toHaveTextContent("used by");
+    await user.click(screen.getAllByRole("button", { name: "Keep this one" })[1]);
+    expect(onKeepCopy).toHaveBeenCalledWith(renamed, [old]);
+    await user.click(screen.getByRole("button", { name: "Not the same mod" }));
+    expect(onNotSame).toHaveBeenCalledWith("FS25_Foo|FS25_Foo_v2");
+  });
+
+  it("says on only when it can tell which copy of a tech name loads (#484)", () => {
+    const a1 = entry("FS25_Foo", { title: "Foo", path: "C:/lib/Tools/FS25_Foo.zip", organized: true, mtimeMs: 0 });
+    const a2 = entry("FS25_Foo", { title: "Foo", path: "C:/lib/Misc/FS25_Foo.zip", organized: true, mtimeMs: 0 });
+    const b = entry("FS25_Foo_v2", { title: "Foo", path: "C:/mods/FS25_Foo_v2.zip", organized: false, mtimeMs: 0 });
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo_v2", copies: [a1, a2, b] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: () => true,
+    });
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[0]).not.toHaveTextContent("· on");
+    expect(copies[1]).not.toHaveTextContent("· on");
+    expect(copies[2]).toHaveTextContent("· on");
+  });
+
+  it("marks a copy the game skips for its name and never offers it as the one to keep (#484)", () => {
+    const a = entry("FS25_Foo", { title: "Foo", path: "C:/mods/FS25_Foo.zip", organized: false, mtimeMs: 0 });
+    const again = entry("FS25_Foo (1)", { title: "Foo", path: "C:/mods/FS25_Foo (1).zip", organized: false, mtimeMs: 0, ignoredDigitPrefix: true });
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo (1)", copies: [a, again] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: () => true,
+      onKeepCopy: vi.fn(),
+    });
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[1]).toHaveTextContent("· the game skips this name");
+    expect(copies[1]).not.toHaveTextContent("· on");
+    expect(within(copies[0]).getByRole("button", { name: "Keep this one" })).toBeInTheDocument();
+    expect(within(copies[1]).queryByRole("button", { name: "Keep this one" })).toBeNull();
+  });
+
+  it("lists two copies of one name in each group without a key clash (#484)", () => {
+    const zip = entry("FS25_Foo (1)", { path: "C:/mods/FS25_Foo (1).zip", ignoredDigitPrefix: true, error: "invalid zip", dependencies: ["FS25_Base"] });
+    const folder = entry("FS25_Foo (1)", { path: "C:/mods/FS25_Foo (1)", ignoredDigitPrefix: true, error: "invalid zip", dependencies: ["FS25_Base"] });
+    render(ProblemsPanel, {
+      health: {
+        missingDeps: [{ mod: zip, missing: ["FS25_Base"] }, { mod: folder, missing: ["FS25_Base"] }],
+        corrupt: [zip, folder],
+        ignored: [zip, folder],
+        foreign: [],
+      },
+      onResolveForeign: vi.fn(),
+    });
+    expect(screen.getAllByText(/only accepts letters, numbers and _/)).toHaveLength(2);
+    expect(screen.getAllByText(/Silo couldn't open this file/)).toHaveLength(2);
+    expect(screen.getAllByText(/which isn't in your library/)).toHaveLength(2);
+  });
+
+  it("explains a file name the game skips for a character, not only a leading number (#484)", () => {
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [entry("FS25_Foo (1)", { ignoredDigitPrefix: true })], foreign: [] },
+      onResolveForeign: vi.fn(),
+    });
+    expect(screen.getByText(/only accepts letters, numbers and _ in a mod's file name/)).toBeInTheDocument();
+  });
+
+  it("judges on across every scanned copy of a name, an unreadable one too (#484)", () => {
+    const a = entry("FS25_Foo", { title: "Foo", path: "C:/lib/Tools/FS25_Foo.zip", organized: true, mtimeMs: 0 });
+    const broken = entry("FS25_Foo", { title: null, path: "C:/lib/Misc/FS25_Foo.zip", organized: true, mtimeMs: 0, error: "invalid zip" });
+    const b = entry("FS25_Foo_v2", { title: "Foo", path: "C:/mods/FS25_Foo_v2.zip", organized: false, mtimeMs: 0 });
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo_v2", copies: [a, b], scanned: [a, broken, b] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: () => true,
+    });
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies).toHaveLength(2);
+    expect(copies[0]).not.toHaveTextContent("· on");
+    expect(copies[1]).toHaveTextContent("· on");
+  });
+
   it("shows each copy's file date, and nothing for a date the scan couldn't read (#482)", () => {
     const newer = entry("FS25_Foo", { path: "C:/mods/FS25_Foo.zip", mtimeMs: Date.UTC(2026, 10, 29, 12) });
     const unknown = entry("FS25_Foo", { path: "C:/mods/archive/FS25_Foo.zip", mtimeMs: 0 });
@@ -140,7 +239,7 @@ describe("Problems", () => {
       onResolveForeign: vi.fn(),
     });
     const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
-    expect(copies[0]).toHaveTextContent(`· modified ${fileDateLabel(newer.mtimeMs)}`);
+    expect(copies[0].querySelector(".copy-what")!.textContent).toBe(`FS25_Foo.zip, in your mods folder, unknown version · modified ${fileDateLabel(newer.mtimeMs)}`);
     expect(copies[1]).not.toHaveTextContent("modified");
   });
 
@@ -203,7 +302,7 @@ describe("Problems", () => {
     expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("4 mods need attention");
     expect(screen.getByRole("heading", { name: /Missing a required mod/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Can't be read/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Ignored by the game: the name starts with a number/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Ignored by the game: the file name/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /A different build is in your mods folder/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Find it in Browse" }));

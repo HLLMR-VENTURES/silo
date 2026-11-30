@@ -56,12 +56,16 @@ export function removeConfirmText(mods: RemovingMod[], windows: boolean): string
  *   (`loose`), and whether the game loads it now (`on`: the plan's answer, from the files; null
  *   when it couldn't be told). Removing the others never touches it, so loaded it stays loaded.
  * @param removing the copies that go, each with where it is and whether the plan parks it or it's
- *   loaded from the mods folder (`on`: the plan's own answer)
+ *   loaded from the mods folder (`on`: the plan's own answer). `otherName`: a copy under another
+ *   tech name than the kept one (#484), which says nothing about whether the kept one loads.
+ * @param lost the tech names the removal leaves with no copy (`namesLost`), each with the saves
+ *   that use it by that name, whether every save could be read, and the mods staying that need it
  */
 export function keepConfirmText(
   keep: { fileName: string; place: string; loose: boolean; on: boolean | null },
-  removing: { fileName: string; place: string; on: boolean }[],
+  removing: { fileName: string; place: string; on: boolean; otherName?: boolean }[],
   windows: boolean,
+  lost: readonly { techName: string; saves: readonly string[]; unknown: boolean; neededBy?: readonly string[] }[] = [],
 ): string {
   const bin = binName(windows);
   const gone = removing.map((m) => `${m.fileName} (${m.place})`).join(", ");
@@ -73,12 +77,32 @@ export function keepConfirmText(
     ? " The copy you keep stays in your mods folder, so the game loads it."
     : keep.on === true
       ? " The copy you keep stays on."
-      : removing.some((m) => m.on)
+      : removing.some((m) => m.on && !m.otherName)
         ? " Afterwards the mod is off: turn on the copy you kept to use it."
         : keep.on === false
           ? " The copy you keep stays parked."
           : " Afterwards, check in the Library whether the mod is on.";
-  return `Keep ${keep.fileName} (${keep.place}) and remove ${one ? "the other copy" : "the other copies"}, ${gone}? ${one ? "It goes" : "They go"} to the ${bin}, so you can restore ${one ? "it" : "them"} from there.${after}${asks(windows)}`;
+  // A save names its mods by tech name: one that uses a name the removal leaves with no copy
+  // loses that mod.
+  const saves = lost
+    .map((l) => {
+      const n = l.saves.length;
+      const used =
+        n > 0
+          ? ` ${l.saves.join(", ")} ${n === 1 ? "uses" : "use"} ${l.techName} by that name, so the game will say it's missing when you load ${n === 1 ? "that save" : "those saves"}.`
+          : "";
+      const unsure = l.unknown
+        ? ` Silo couldn't read ${n > 0 ? "every other" : "every"} savegame, so check that none uses ${l.techName} before you load it.`
+        : "";
+      const needs = l.neededBy ?? [];
+      const needed =
+        needs.length > 0
+          ? ` ${needs.join(", ")} ${needs.length === 1 ? "needs" : "need"} ${l.techName}, so the game won't load ${needs.length === 1 ? "it" : "them"} without it.`
+          : "";
+      return used + unsure + needed;
+    })
+    .join("");
+  return `Keep ${keep.fileName} (${keep.place}) and remove ${one ? "the other copy" : "the other copies"}, ${gone}? ${one ? "It goes" : "They go"} to the ${bin}, so you can restore ${one ? "it" : "them"} from there.${after}${saves}${asks(windows)}`;
 }
 
 /** The confirm button's words. */

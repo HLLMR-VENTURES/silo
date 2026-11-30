@@ -27,6 +27,8 @@ export interface ModEntry {
   storeItemCount: number;
   mpSupported: boolean;
 
+  /** The game skips it for its name: a leading digit, or (set by `scanMods`, #484) a character
+   *  other than A-Z, a-z, 0-9 and _. */
   ignoredDigitPrefix: boolean;
   error: string | null;
 

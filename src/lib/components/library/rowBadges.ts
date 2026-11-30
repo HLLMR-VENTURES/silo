@@ -58,7 +58,7 @@ export function rowBadges(mod: BadgeMod, ctx: RowBadgeContext = {}): BadgeSpec[]
     add({ id: "error", label: "Can't load", tone: "danger", icon: "problem", group: "problem", title: mod.error });
   }
   if (mod.ignoredDigitPrefix) {
-    add({ id: "ignored", label: "Ignored name", tone: "warn", icon: "problem", group: "problem", title: "The name starts with a number, so the game ignores this mod." });
+    add({ id: "ignored", label: "Ignored name", tone: "warn", icon: "problem", group: "problem", title: "The game skips this mod: a mod's file name may only use letters, numbers and _, and can't start with a number." });
   }
   if (ctx.conflicted) {
     add({ id: "conflict", label: "Conflict", tone: "warn", icon: "problem", group: "problem", title: "Conflicts with another mod. See Diagnose." });
