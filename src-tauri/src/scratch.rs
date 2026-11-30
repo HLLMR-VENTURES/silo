@@ -235,6 +235,42 @@ pub(crate) fn entry_number(p: &Path) -> Option<(u64, u64)> {
     Some((m.dev(), m.ino()))
 }
 
+/// The change time of the entry at `p` itself, never following a link at it: when anything about
+/// it last changed (its bytes, size, times, attributes or links), in nanoseconds on the platform's
+/// own clock, so only ever compared with another reading of the same entry. Unlike the modified
+/// time, nothing a user or program can call sets it back. Unix: `ctime`. Windows: `ChangeTime`
+/// from `FILE_BASIC_INFO`. `None` when it can't be read, or reads as 0: a file system that keeps
+/// no change time (FAT32 / exFAT, some network shares) can report 0 there.
+#[cfg(windows)]
+pub(crate) fn entry_change_time(p: &Path) -> Option<i128> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
+    };
+    let f = open_no_follow(p).ok()?;
+    let mut info = FILE_BASIC_INFO::default();
+    // SAFETY: `info` is a plain-data struct of exactly the size passed, filled by the call; the
+    // handle is open (for its attributes, which FileBasicInfo needs) for the call.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            f.as_raw_handle(),
+            FileBasicInfo,
+            (&mut info as *mut FILE_BASIC_INFO).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    // In 100-nanosecond ticks.
+    (ok != 0 && info.ChangeTime != 0).then(|| i128::from(info.ChangeTime) * 100)
+}
+
+#[cfg(unix)]
+pub(crate) fn entry_change_time(p: &Path) -> Option<i128> {
+    use std::os::unix::fs::MetadataExt;
+    let m = p.symlink_metadata().ok()?;
+    let ns = i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec());
+    (ns != 0).then_some(ns)
+}
+
 /// Open `p` for its attributes only, never following a link at it (a link opens as itself).
 #[cfg(windows)]
 fn open_no_follow(p: &Path) -> std::io::Result<std::fs::File> {
