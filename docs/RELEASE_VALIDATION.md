@@ -6,6 +6,36 @@ gap between the RC protocol and visible proof it ran.
 
 ---
 
+## v1.0.8 — 2026-11-30 (Linux profile launch, DVD detection, file dates, possibly-same mods, name rule)
+
+Validated by hand (not an HLLMRD run). No database change. Published 2026-11-30 22:54:49Z on the owner's instruction ("Publish it").
+
+### Artifact identity
+| Field | Value |
+|---|---|
+| Version | 1.0.8 |
+| Source | Tag `v1.0.8` (annotated, pushed by the owner as HLLMR) on `3f7a2f3`, the merge of #487; main's CI green on it. The release PR #478 bumped the versions; #483, #485, #486, #487 and #488 landed on top before tagging, after the owner asked for every open item to go in |
+| Release run | [46521387053](https://github.com/HLLMR-VENTURES/silo/actions/runs/46521387053): guard passed, owner approved the `release` environment, all 4 builds + sbom + checksums green on the first attempt |
+| Release | draft id 463998773, prerelease=false, published as Latest; `/releases/latest` → v1.0.8 |
+| Assets | 19 (as 1.0.7) |
+| Installers | `SHA256SUMS.txt` SHA-256 `6ce3bf5987296f837abc04cd364e3dd3ae250ed3b9ec7a270ee77c512af6d509`; `Silo_1.0.8_x64-setup.exe` SHA-256 `ca96262d256cf6402357acc166f577ea14252155c0b0ad3c97937651fb4b57ce`; `latest.json` SHA-256 `d30c53c04d20e8d0fbfd8d4f008cb36c2b2f35722379e169bb53b50c09ee3c92` |
+
+### Checks
+| Check | Result |
+|---|---|
+| macOS signing and notarization | both mac legs green in the release run (signing and notarization steps included) |
+| Windows Authenticode | `Get-AuthenticodeSignature` on the setup `.exe` and on the installed `silo.exe`: Valid, `CN=David Hellmer, O=David Hellmer, L=Grand Prairie, S=tx, C=US`, Microsoft timestamp |
+| Updater manifest | `latest.json` version 1.0.8; 11/11 platform entries. Every bundle's minisign signature verified against the `pubkey` in `tauri.conf.json`: NSIS, MSI, AppImage, deb, rpm, both `.app.tar.gz`. After publish, both `HLLMR-VENTURES/silo` and the old `HLLMR/silo` `releases/latest/download/latest.json` serve 1.0.8 with 11 platforms |
+| Checksums | `sha256sum -c SHA256SUMS.txt`: all 18 lines OK (every installer and bundle, their `.sig` files, `latest.json` and the SBOM) |
+| Provenance | `gh attestation verify --repo HLLMR-VENTURES/silo --format json` on the setup `.exe`: 2 attestations, source `refs/tags/v1.0.8` at `3f7a2f32b488b661473d0b1f70434afd4c3c33d6` |
+| Upgrade over 1.0.7 | silent per-user install (`/S`, exit 0) over 1.0.7 on the owner's PC; uninstall entry and `silo.exe` report 1.0.8; launched to "All good" (checked over DevTools), log "Silo 1.0.8 starting on windows", then stopped with `Stop-Process`; `mods/` size+mtime baseline (762 entries): 0 differences; `gameSettings.xml` and `game.xml` hashes unchanged; `silo://` handler registry export identical; DB `integrity_check` ok before and after, `user_version` 6 (unchanged), every table's row count unchanged. DB copy kept outside the repo before installing |
+| Reviews and CI | every PR in the release passed a Codex hostile review to "merge as is" (#487 took seven rounds; #488 was narrowed after review to full-precision times only, change time dropped) and green CI on Windows, macOS and Linux |
+| RC test (before tagging) | the release build of `3f7a2f3` in isolation (its own identifier and app data): version 1.0.8; Mod Details shows the file's Date modified, matching Explorer for three mods checked earlier; Diagnose → Problems showed one "possibly the same mod" note on the owner's library (`FS25_stallingAnimalsMachines` / `FS25_stallingShedPack`, both titled "Shed Pack"), with Keep this one and Not the same mod; nothing clicked; the owner's mods folder (762 entries) showed 0 differences apart from the folder's own time (Silo's startup link probe). Play was never clicked |
+| Discord | Farm Bell's #changelog post appeared within minutes of publishing and renders correctly (nested bullets, bold, Get it link) |
+| Not done | clean install; in-app update 1.0.7 → 1.0.8 not yet observed; DVD detection on a real DVD install (asked of @LAWI-Game on #316); Linux profile launch from Silo itself (asked of @Blarneysaurus on #454); macOS (#417); Keep this one across tech names carried out on a real library |
+
+---
+
 ## v1.0.7 — 2026-11-25 (Choose the game for DVD and GIANTS-shop installs, url/cookie advisories)
 
 Validated by hand (not an HLLMRD run). No database change. Published 2026-11-26 01:26:30Z on the owner's instruction ("Publish it").
