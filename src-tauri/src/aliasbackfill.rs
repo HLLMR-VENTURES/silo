@@ -1389,6 +1389,9 @@ mod tests {
     struct LocksDb<'a> {
         fake: &'a Fake,
         other: &'a Connection,
+        /// When the lock was taken: timing from here leaves out the name lookup and hashing
+        /// before it, which a slow runner can stretch.
+        locked_at: std::cell::Cell<Option<std::time::Instant>>,
     }
 
     impl Catalog for LocksDb<'_> {
@@ -1400,6 +1403,7 @@ mod tests {
             hashes: &[String],
         ) -> Result<Option<HashMap<String, Vec<HashMatch>>>, String> {
             self.other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            self.locked_at.set(Some(std::time::Instant::now()));
             self.fake.by_hash(hashes)
         }
     }
@@ -1412,6 +1416,7 @@ mod tests {
         let catalog = LocksDb {
             fake: &fake,
             other: &other,
+            locked_at: Default::default(),
         };
         // Room to reach the records on a slow runner (a 300 ms budget could run out while
         // hashing, before any record was tried); the short wait for the database is what
@@ -1476,6 +1481,7 @@ mod tests {
         let catalog = LocksDb {
             fake: &fake,
             other: &other,
+            locked_at: Default::default(),
         };
         // Time to spare, short database waits: only one of them may happen.
         let limits = Limits {
@@ -1497,7 +1503,6 @@ mod tests {
             blocker.execute_batch("ROLLBACK").unwrap();
             took
         };
-        let started = std::time::Instant::now();
         let out = run_with(
             &conn,
             &zips,
@@ -1506,7 +1511,13 @@ mod tests {
             |_| Ok(()),
             limits,
         );
-        let took = started.elapsed();
+        // Timed from the lock, not the start: the name lookup and hashing before it can take
+        // most of a second on a busy runner, which once broke this bound with only one wait.
+        let took = catalog
+            .locked_at
+            .get()
+            .expect("the lock was taken")
+            .elapsed();
         // One wait; a second would make it at least twice that.
         let most = one_wait + one_wait / 2 + std::time::Duration::from_millis(150);
         assert!(took < most, "{took:?} (one wait: {one_wait:?})");
