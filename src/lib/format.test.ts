@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayPath, displayVersion, modSizeLabel } from "./format";
+import { displayPath, displayVersion, fileDateLabel, modSizeLabel } from "./format";
 
 describe("displayVersion (C2)", () => {
   it("strips a leading v, V or V. and never adds one", () => {
@@ -44,5 +44,20 @@ describe("Updates row versions (C2)", () => {
     const { versionChange, isNewerVersion } = await import("./updates/sections");
     expect(versionChange({ current: "1.5.0.0", latest: "V.1.6.4.0" })).toBe("1.5.0.0 → 1.6.4.0");
     expect(isNewerVersion("V.1.6.4.0", "1.5.0.0")).toBe(true);
+  });
+});
+
+describe("fileDateLabel (#482)", () => {
+  it("shows the file's date and time", () => {
+    expect(fileDateLabel(Date.UTC(2026, 10, 29, 22, 47), "en-US", "UTC")).toBe("Nov 29, 2026, 10:47 PM");
+  });
+
+  it("uses the time zone it's given (the user's by default)", () => {
+    expect(fileDateLabel(Date.UTC(2026, 10, 29, 22, 47), "en-US", "America/Chicago")).toBe("Nov 29, 2026, 4:47 PM");
+  });
+
+  it("shows nothing when the scan couldn't read the date", () => {
+    expect(fileDateLabel(0)).toBeNull();
+    expect(fileDateLabel(Number.NaN)).toBeNull();
   });
 });

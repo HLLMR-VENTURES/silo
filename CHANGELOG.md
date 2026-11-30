@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.8] - 2026-11-26
+## [1.0.8] - 2026-11-30
 
 ### Added
 
@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chosen exe, Silo only accepts the install when `FarmingSimulator2025.exe` and the game's
   `dataS.gar` are both there. A Steam install still comes first. Thanks to @LAWI-Game for the
   details from their DVD install. (#476)
+- **Mod Details** shows the mod file's **Date modified**, the same date Windows Explorer shows,
+  so you can tell which of two copies is newer without opening the folder. **Diagnose → Problems
+  → More than one copy of a mod** shows each copy's date too. Thanks to lechuza007 on the Silo
+  Discord for the idea. (#482)
 
 ## [1.0.7] - 2026-11-25
 

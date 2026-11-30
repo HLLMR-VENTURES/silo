@@ -10,7 +10,7 @@
   import Button from "../../ui/Button.svelte";
   import { formatCount, plural } from "../../plural";
   import type { ModEntry } from "../../types";
-  import { displayVersion } from "../../format";
+  import { displayVersion, fileDateLabel } from "../../format";
 
   interface ForeignFile {
     techName: string;
@@ -132,9 +132,11 @@
           </p>
           <ul class="copies">
             {#each g.copies as c (c.path)}
+              {@const date = fileDateLabel(c.mtimeMs)}
               <li class="copy">
                 <span class="copy-what">
-                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if loadedCopy(g.copies, loadsNow) === c}<span class="loads">
+                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}
+                    · modified {date}{/if}{#if loadedCopy(g.copies, loadsNow) === c}<span class="loads">
                       · the game loads this one</span
                     >{/if}
                 </span>

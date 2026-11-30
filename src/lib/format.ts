@@ -30,6 +30,19 @@ export function modSizeLabel(m: { kind: string; size: number }): string | null {
 }
 
 /**
+ * A mod file's date for display, "Nov 29, 2026, 4:47 PM" in the user's locale: the zip's or
+ * folder's own modified time, what Windows Explorer shows as Date modified (#482). Null when the
+ * scan couldn't read it (0).
+ * @param ms the scan's mtimeMs (epoch ms)
+ * @param locale for tests; the user's locale by default
+ * @param timeZone for tests; the user's time zone by default
+ */
+export function fileDateLabel(ms: number, locale?: string, timeZone?: string): string | null {
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(ms));
+}
+
+/**
  * A path as the OS spells it, for display: a Windows path (drive letter or `\\server\share`) gets
  * backslashes throughout, since Steam and Silo can build one with mixed slashes
  * ("E:/SteamLibrary\steamapps/common\..."). Any other path is shown as it is (#385).

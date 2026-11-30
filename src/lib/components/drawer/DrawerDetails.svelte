@@ -1,13 +1,14 @@
 <script lang="ts">
-  // Details: the facts from the mod's files, as label / value pairs. Mod ID (the techName) has a
-  // copy button; dependencies say whether each is in the library.
+  // Details: the facts from the mod's files, as label / value pairs. Date modified is the file's own
+  // date, as Explorer shows it (#482). Mod ID (the techName) has a copy button; dependencies say
+  // whether each is in the library.
   import Icon from "../../ui/Icon.svelte";
   import IconButton from "../../ui/IconButton.svelte";
   import { toast } from "../../ui/toasts.svelte";
   import { copyText } from "../../api";
   import type { LogModHealth, ModEntry } from "../../types";
   import { plural, formatCount } from "../../plural";
-  import { modSizeLabel } from "../../format";
+  import { fileDateLabel, modSizeLabel } from "../../format";
 
   interface Props {
     mod: ModEntry;
@@ -21,6 +22,7 @@
   let { mod, organized, libraryTechNames, lastRun }: Props = $props();
   const uid = $props.id();
 
+  const fileDate = $derived(fileDateLabel(mod.mtimeMs));
   const type = $derived(mod.isMap ? "Map" : mod.kind === "dir" ? "Folder mod" : "Zip");
 
   const lastRunText = $derived.by(() => {
@@ -54,6 +56,7 @@
     <div><dt>Category</dt><dd>{mod.category}{mod.subcategory ? ` · ${mod.subcategory}` : ""}</dd></div>
     {#if modSizeLabel(mod)}<div><dt>Size</dt><dd class="tnum">{modSizeLabel(mod)}</dd></div>{/if}
     <div><dt>Type</dt><dd>{type}</dd></div>
+    {#if fileDate}<div><dt>Date modified</dt><dd class="tnum">{fileDate}</dd></div>{/if}
     {#if mod.storeItemCount > 0}<div><dt>Shop items</dt><dd class="tnum">{mod.storeItemCount}</dd></div>{/if}
     {#if mod.scriptCount > 0}<div><dt>Scripts</dt><dd class="tnum">{mod.scriptCount}</dd></div>{/if}
     <div><dt>Multiplayer</dt><dd>{mod.mpSupported ? "Supported" : "Not marked"}</dd></div>

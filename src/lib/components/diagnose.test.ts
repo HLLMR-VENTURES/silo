@@ -21,6 +21,7 @@ import {
   scanLog,
 } from "../api";
 import type { Conflict, LogReport, ModEntry } from "../types";
+import { fileDateLabel } from "../format";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -131,6 +132,18 @@ function entry(techName: string, over: Partial<ModEntry> = {}): ModEntry {
 }
 
 describe("Problems", () => {
+  it("shows each copy's file date, and nothing for a date the scan couldn't read (#482)", () => {
+    const newer = entry("FS25_Foo", { path: "C:/mods/FS25_Foo.zip", mtimeMs: Date.UTC(2026, 10, 29, 12) });
+    const unknown = entry("FS25_Foo", { path: "C:/mods/archive/FS25_Foo.zip", mtimeMs: 0 });
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], duplicates: [{ techName: "FS25_Foo", copies: [newer, unknown] }] },
+      onResolveForeign: vi.fn(),
+    });
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[0]).toHaveTextContent(`· modified ${fileDateLabel(newer.mtimeMs)}`);
+    expect(copies[1]).not.toHaveTextContent("modified");
+  });
+
   it("lists a mod found twice, and Keep this one keeps that copy and removes the other (#423)", async () => {
     const user = userEvent.setup();
     const parked = entry("FS25_Foo", { path: "C:/mods/archive/Vehicles/FS25_Foo.zip", organized: true, version: "1.0.0.0" });
