@@ -320,7 +320,7 @@ fn sweep_with(conn: &Connection, key: &str, keychain: Option<&keyring::Entry>) {
 /// it's gone (or there's no keychain entry to delete).
 pub fn forget_keychain(key: &str) -> bool {
     let _held = store_lock();
-    entry(key).map_or(true, |e| clear_keychain(&e) == Cleared::Gone)
+    entry(key).is_none_or(|e| clear_keychain(&e) == Cleared::Gone)
 }
 
 /// `set`, with the keychain entry and the "is there no keychain service at all?" probe passed

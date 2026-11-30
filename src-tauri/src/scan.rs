@@ -792,7 +792,7 @@ where
             entry.organized = job.organized;
             entry.active = job.active;
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % step == 0 || n == total {
+            if n.is_multiple_of(step) || n == total {
                 progress(n, total);
             }
             (entry, fresh)
@@ -921,7 +921,7 @@ fn plan_jobs<'a>(
             let mut best: Option<(Slot, Ownership)> = None;
             for at in slots {
                 let o = ownership(&at);
-                if best.map_or(true, |(_, b)| o > b) {
+                if best.is_none_or(|(_, b)| o > b) {
                     best = Some((at, o));
                 }
             }

@@ -434,7 +434,7 @@ pub fn mask_secrets(s: &str) -> String {
         let after_word = s[..i]
             .chars()
             .next_back()
-            .map_or(true, |c| !(c.is_alphanumeric() || c == '_'));
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
         if let Some(n) = starts_with_ci(rest, "invalid header '") {
             let quoted = rest[n..].find('\'').unwrap_or(rest.len() - n);
             out.push_str(&rest[..n]);

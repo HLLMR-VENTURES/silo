@@ -636,7 +636,7 @@ pub fn resolve_download(
             let latest_unknown = detail
                 .latest_version
                 .as_deref()
-                .map_or(true, |l| l.trim().is_empty());
+                .is_none_or(|l| l.trim().is_empty());
             if hash.is_none() && detail.archive_sha256.is_some() && latest_unknown {
                 return Err(Operational(MANIFEST_UNCHECKED.to_string()));
             }
