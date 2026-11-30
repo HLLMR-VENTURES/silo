@@ -8,6 +8,7 @@
 //! all again and refuses anything that changed since, before parking or moving anything.
 
 use super::*;
+use std::time::Duration;
 
 /// One mod the Library asks to remove: its tech name and the path it shows for it (the archived
 /// copy for a library mod, the file or folder in the mods folder for one that isn't filed).
@@ -47,18 +48,27 @@ pub struct RemovalPlan {
 /// What was true of a planned mod's entry when the user confirmed, compared again before anything
 /// moves: the entry's file number, kind, size and time, a folder's listing (every entry's path,
 /// kind, size and time), and each folder it depends on, resolved, with its file number.
+///
+/// Times are modified times since 1970 at the platform's full precision (100 ns on Windows, ns on
+/// Linux and macOS), not rounded to milliseconds (#446), so a delete-and-recreate that reuses file
+/// numbers within one millisecond shows, unless its times match to the last 100 ns (Windows) or
+/// nanosecond as well. Not caught: a same-size rewrite in place
+/// that then puts the old modified time back, which leaves every piece here as it was. Change
+/// time can't close that (on Windows a program can set ChangeTime or stop it updating); only
+/// hashing the content would, and that's out of scope here.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evidence {
     entry: Option<(u64, u64)>,
     kind: &'static str,
     size: u64,
-    mtime_ms: u64,
+    modified: Duration,
     listing: Vec<ListedEntry>,
     roots: Vec<(PathBuf, Option<(u64, u64)>)>,
 }
 
-/// One entry under a planned folder: relative path, folder or not, size, time, file number.
-type ListedEntry = (String, bool, u64, u64, (u64, u64));
+/// One entry under a planned folder: relative path, folder or not, size, modified time (full
+/// precision, see [`Evidence`]), file number.
+type ListedEntry = (String, bool, u64, Duration, (u64, u64));
 
 /// What became of one item the bin was asked to take.
 #[derive(Debug, Clone, PartialEq)]
@@ -837,11 +847,11 @@ fn evidence_with(
     let meta = entry
         .symlink_metadata()
         .map_err(|e| refuse(format!("{name} ({e})")))?;
-    let stamp = |m: &std::fs::Metadata, what: &Path| -> Result<u64, String> {
+    // Full precision, never rounded (see [`Evidence`]).
+    let stamp = |m: &std::fs::Metadata, what: &Path| -> Result<Duration, String> {
         m.modified()
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
             .ok_or_else(|| refuse(format!("when {} changed", what.display())))
     };
     let number =
@@ -854,7 +864,12 @@ fn evidence_with(
             .sort_by_file_name()
         {
             let e = e.map_err(|e| refuse(format!("{name} ({e})")))?;
-            let m = e.metadata().map_err(|e| refuse(format!("{name} ({e})")))?;
+            // Read from the entry itself, never following a link. Not walkdir's metadata: on
+            // Windows that's the copy kept in the parent folder's index, which NTFS brings up to
+            // date lazily, so a freshly changed folder's time could read differently a moment
+            // later with nothing changed.
+            let m =
+                std::fs::symlink_metadata(e.path()).map_err(|e| refuse(format!("{name} ({e})")))?;
             let rel = e
                 .path()
                 .strip_prefix(entry)
@@ -881,7 +896,7 @@ fn evidence_with(
         entry: Some(number(entry)?),
         kind: if meta.is_dir() { "dir" } else { "zip" },
         size: if meta.is_dir() { 0 } else { meta.len() },
-        mtime_ms: stamp(&meta, entry)?,
+        modified: stamp(&meta, entry)?,
         listing,
         roots: numbered,
     })
@@ -905,6 +920,110 @@ mod evidence_tests {
         // Only the folder's number missing refuses too.
         let only_entry = |p: &Path| (p == f.as_path()).then_some((1, 1));
         assert!(evidence_with(&f, &[&d], &only_entry).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A fresh folder for one test.
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("silo_evidence_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Set `f`'s modified time to `since_1970`.
+    fn set_time(f: &Path, since_1970: Duration) {
+        std::fs::File::options()
+            .write(true)
+            .open(f)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + since_1970)
+            .unwrap();
+    }
+
+    /// Whether the file system under `d` keeps times finer than a microsecond (NTFS, APFS, ext4
+    /// do; FAT and some network shares don't, and then a test of precision can't be made there).
+    fn keeps_fine_times(d: &Path) -> bool {
+        let probe = d.join("probe");
+        std::fs::write(&probe, b"").unwrap();
+        let at = Duration::new(1_700_000_000, 123_456_700);
+        set_time(&probe, at);
+        let kept =
+            std::fs::metadata(&probe).unwrap().modified().unwrap() == std::time::UNIX_EPOCH + at;
+        std::fs::remove_file(&probe).unwrap();
+        kept
+    }
+
+    // Two set times in one millisecond, 1 µs apart: the old millisecond evidence was equal.
+    const AT: Duration = Duration::new(1_700_000_000, 123_456_000);
+    const LATER: Duration = Duration::new(1_700_000_000, 123_457_000);
+
+    #[test]
+    fn the_modified_time_is_compared_below_a_millisecond() {
+        let d = dir("precision");
+        if !keeps_fine_times(&d) {
+            eprintln!("skipped: {} keeps no sub-microsecond times", d.display());
+            return;
+        }
+        let f = d.join("FS25_Foo.zip");
+        std::fs::write(&f, b"PK").unwrap();
+        set_time(&f, AT);
+        let before = evidence_of(&f, &[&d]).unwrap();
+        assert_eq!(before.modified, AT);
+        set_time(&f, LATER);
+        let after = evidence_of(&f, &[&d]).unwrap();
+        assert_eq!(after.modified, LATER);
+        assert_eq!(AT.as_millis(), LATER.as_millis());
+        assert_ne!(after, before);
+        // Put back exactly, it matches again.
+        set_time(&f, AT);
+        assert_eq!(evidence_of(&f, &[&d]).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_listing_compares_its_times_below_a_millisecond() {
+        let d = dir("precision_dir");
+        if !keeps_fine_times(&d) {
+            eprintln!("skipped: {} keeps no sub-microsecond times", d.display());
+            return;
+        }
+        let mod_dir = d.join("FS25_Unzipped");
+        std::fs::create_dir_all(mod_dir.join("data")).unwrap();
+        std::fs::write(mod_dir.join("modDesc.xml"), b"<modDesc/>").unwrap();
+        let file = mod_dir.join("data/a.xml");
+        std::fs::write(&file, b"one").unwrap();
+        set_time(&file, AT);
+        let before = evidence_of(&mod_dir, &[&d]).unwrap();
+        set_time(&file, LATER);
+        let after = evidence_of(&mod_dir, &[&d]).unwrap();
+        assert_eq!(
+            before.modified, after.modified,
+            "the folder's own time stays"
+        );
+        assert_ne!(after.listing, before.listing);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_unchanged_entry_still_matches() {
+        let d = dir("unchanged");
+        let f = d.join("FS25_Foo.zip");
+        std::fs::write(&f, b"PK the build you saw").unwrap();
+        let mod_dir = d.join("FS25_Unzipped");
+        std::fs::create_dir_all(mod_dir.join("data")).unwrap();
+        std::fs::write(mod_dir.join("modDesc.xml"), b"<modDesc/>").unwrap();
+        std::fs::write(mod_dir.join("data/a.xml"), b"one").unwrap();
+        let zip_before = evidence_of(&f, &[&d]).unwrap();
+        let dir_before = evidence_of(&mod_dir, &[&d]).unwrap();
+        // A real wait, not an injected time: what's checked is that reading the same untouched
+        // entries later gives the same full-precision times (a freshly written folder's NTFS
+        // index copy didn't, before the listing read each entry itself).
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(std::fs::read(&f).unwrap(), b"PK the build you saw");
+        assert_eq!(std::fs::read(mod_dir.join("data/a.xml")).unwrap(), b"one");
+        assert_eq!(evidence_of(&f, &[&d]).unwrap(), zip_before);
+        assert_eq!(evidence_of(&mod_dir, &[&d]).unwrap(), dir_before);
         let _ = std::fs::remove_dir_all(&d);
     }
 }
