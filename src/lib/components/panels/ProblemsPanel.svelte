@@ -267,9 +267,10 @@
               {@const saves = savesUsing(c.techName)}
               <li class="copy">
                 <span class="copy-what">
-                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if loadsNow(
-                    c,
-                  )}<span class="loads">{" · on"}</span>{/if}{#if saves.length > 0}<span class="loads"
+                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if loadedCopy(
+                    g.copies.filter((o) => o.techName === c.techName),
+                    loadsNow,
+                  ) === c}<span class="loads">{" · on"}</span>{/if}{#if saves.length > 0}<span class="loads"
                       >{` · used by ${saves.join(", ")}`}</span
                     >{/if}
                 </span>

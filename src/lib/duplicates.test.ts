@@ -5,6 +5,7 @@ import {
   duplicateCopies,
   loadNotSame,
   loadedCopy,
+  namesLost,
   NOT_SAME_KEY,
   possiblySameMod,
   sameModKey,
@@ -97,6 +98,14 @@ describe("possiblySameMod (#484)", () => {
     expect(possiblySameMod([base, addon])).toEqual([]);
   });
 
+  it("lists one set of tech names once, even when its copies carry two titles", () => {
+    const oldA = mod("FS25_A", "Foo", "Jane", { path: "C:/lib/old/FS25_A.zip" });
+    const oldB = mod("FS25_B", "Foo", "Jane", { path: "C:/lib/old/FS25_B.zip" });
+    const newA = mod("FS25_A", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_A.zip" });
+    const newB = mod("FS25_B", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_B.zip" });
+    expect(possiblySameMod([oldA, oldB, newA, newB])).toEqual([{ key: "FS25_A|FS25_B", copies: [oldA, oldB, newA, newB] }]);
+  });
+
   it("leaves out a set the user called Not the same mod, until a copy under a new name joins it", () => {
     const a = mod("FS25_Foo", "Foo", "Jane");
     const b = mod("FS25_Foo_v2", "Foo", "Jane");
@@ -126,6 +135,30 @@ describe("Not the same mod answers (#484)", () => {
     const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
     expect(loadNotSame(throwing)).toEqual(new Set());
     expect(() => saveNotSame(new Set(["a|b"]), throwing)).not.toThrow();
+  });
+});
+
+describe("namesLost (#484)", () => {
+  const c = (techName: string, path: string) => ({ techName, path });
+  const saves = [
+    { index: 1, name: "My Farm", mods: [{ modName: "FS25_B" }] },
+    { index: 2, name: "Broken", mods: [], error: "cut off" },
+  ];
+
+  it("names a tech name with no copy left, with its saves, and says when a save couldn't be read", () => {
+    const a = c("FS25_A", "C:/mods/FS25_A.zip");
+    const b = c("FS25_B", "C:/lib/FS25_B.zip");
+    expect(namesLost([b], [a, b], saves)).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: true }]);
+    expect(namesLost([b], [a, b], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false }]);
+    expect(namesLost([b], [a, b], null)).toEqual([{ techName: "FS25_B", saves: [], unknown: true }]);
+  });
+
+  it("leaves out a name another copy keeps, outside the removal or the kept one", () => {
+    const a = c("FS25_A", "C:/mods/FS25_A.zip");
+    const bArchived = c("FS25_B", "C:/lib/FS25_B.zip");
+    const bFolder = c("FS25_B", "C:/mods/FS25_B");
+    expect(namesLost([bArchived], [a, bArchived, bFolder], saves)).toEqual([]);
+    expect(namesLost([bArchived, bFolder], [a, bArchived, bFolder], saves).map((l) => l.techName)).toEqual(["FS25_B"]);
   });
 });
 

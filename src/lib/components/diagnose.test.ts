@@ -160,6 +160,21 @@ describe("Problems", () => {
     expect(onNotSame).toHaveBeenCalledWith("FS25_Foo|FS25_Foo_v2");
   });
 
+  it("says on only when it can tell which copy of a tech name loads (#484)", () => {
+    const a1 = entry("FS25_Foo", { title: "Foo", path: "C:/lib/Tools/FS25_Foo.zip", organized: true, mtimeMs: 0 });
+    const a2 = entry("FS25_Foo", { title: "Foo", path: "C:/lib/Misc/FS25_Foo.zip", organized: true, mtimeMs: 0 });
+    const b = entry("FS25_Foo_v2", { title: "Foo", path: "C:/mods/FS25_Foo_v2.zip", organized: false, mtimeMs: 0 });
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo_v2", copies: [a1, a2, b] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: () => true,
+    });
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[0]).not.toHaveTextContent("· on");
+    expect(copies[1]).not.toHaveTextContent("· on");
+    expect(copies[2]).toHaveTextContent("· on");
+  });
+
   it("shows each copy's file date, and nothing for a date the scan couldn't read (#482)", () => {
     const newer = entry("FS25_Foo", { path: "C:/mods/FS25_Foo.zip", mtimeMs: Date.UTC(2026, 10, 29, 12) });
     const unknown = entry("FS25_Foo", { path: "C:/mods/archive/FS25_Foo.zip", mtimeMs: 0 });

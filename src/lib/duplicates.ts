@@ -123,16 +123,20 @@ export function possiblySameMod<M extends SameModLike>(
     if (list) list.push(m);
     else groups.set(k, [m]);
   }
-  const out: PossibleGroup<M>[] = [];
+  // Two title groups can hold the same tech names (old copies titled one way, newer ones
+  // another): they're one set of mods, listed once under its key.
+  const byKey = new Map<string, M[]>();
   for (const copies of groups.values()) {
     const names = new Set(copies.map((c) => c.techName));
     if (names.size < 2) continue;
     if (copies.some((c) => c.dependencies.some((d) => d !== c.techName && names.has(d)))) continue;
     const key = sameModKey([...names]);
     if (notSame.has(key)) continue;
-    out.push({ key, copies });
+    const list = byKey.get(key);
+    if (list) list.push(...copies.filter((c) => !list.some((o) => o.path === c.path)));
+    else byKey.set(key, [...copies]);
   }
-  return out;
+  return [...byKey].map(([key, copies]) => ({ key, copies }));
 }
 
 /** Where "Not the same mod" answers are kept, in localStorage. */
@@ -179,6 +183,41 @@ interface SaveLike {
   index: number;
   name: string;
   mods: readonly { modName: string }[];
+  /** Set when the save couldn't be read: its mods are unknown. */
+  error?: string | null;
+}
+
+/** A tech name Keep this one leaves with no copy, and what that means for the saves. */
+export interface LostName {
+  techName: string;
+  /** The saves that use it ("My Farm (slot 2)"). */
+  saves: string[];
+  /** Some save couldn't be read (or none could be listed), so others may use it too. */
+  unknown: boolean;
+}
+
+/**
+ * The tech names Keep this one takes out of the library (#484): those of the copies going whose
+ * name no other copy keeps (the kept one, or any copy outside the removal). A save names its mods
+ * by tech name, so each comes with the saves that use it.
+ * @param removing the copies the removal plan takes out
+ * @param all every scanned copy
+ * @param saves the savegames, read just before confirming; null when they couldn't be read
+ */
+export function namesLost(
+  removing: readonly CopyLike[],
+  all: readonly CopyLike[],
+  saves: readonly SaveLike[] | null,
+): LostName[] {
+  const going = new Set(removing.map((m) => m.path));
+  const names = [...new Set(removing.map((m) => m.techName))];
+  return names
+    .filter((t) => !all.some((m) => m.techName === t && !going.has(m.path)))
+    .map((techName) => ({
+      techName,
+      saves: savesUsing(techName, (saves ?? []).filter((s) => !s.error)),
+      unknown: saves === null || saves.some((s) => !!s.error),
+    }));
 }
 
 /**

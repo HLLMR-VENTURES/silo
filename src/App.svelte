@@ -160,7 +160,7 @@
   import { createScanSettler, focusRescanAllowed, rescanGate, waitWhile } from "./lib/state/rescanGate";
   import { describeError, formatDetail, isWindowsPlatform, MOVE_UNFINISHED_COPY } from "./lib/errorCopy";
   import { keepConfirmText, removeConfirmText, removedText, removeVerb } from "./lib/removeMods";
-  import { copyPlace, duplicateCopies, loadNotSame, possiblySameMod, saveNotSame, savesUsing } from "./lib/duplicates";
+  import { copyPlace, duplicateCopies, loadNotSame, namesLost, possiblySameMod, saveNotSame, savesUsing } from "./lib/duplicates";
   import { foreignChecker } from "./lib/noteRescan";
   import {
     info,
@@ -2789,6 +2789,14 @@
     const removing = plan.items.map((p) => ({ ...p, title: titles.get(p.path) ?? null }));
     // Keeping one copy of a mod (#423): which stays, which go, and what's on afterwards.
     const byPath = new Map(list.map((m) => [m.path, m]));
+    // Copies under another tech name (#484): a save names its mods by tech name, so the saves that
+    // use a name with no copy left lose it. Read the saves now, not from the last listing.
+    const going = plan.items.map((p) => byPath.get(p.path)).filter((m): m is ModEntry => !!m);
+    let lost: ReturnType<typeof namesLost> = [];
+    if (keep && going.some((m) => m.techName !== keep.techName)) {
+      const saves = await getSavegames().catch(() => null);
+      lost = namesLost(going, mods, saves);
+    }
     const text = keep
       ? keepConfirmText(
           {
@@ -2801,17 +2809,15 @@
           // `on` from the plan: what carrying it out parks (or bins from the mods folder).
           plan.items.map((p) => {
             const m = byPath.get(p.path);
-            // A copy under another tech name (#484): the saves that use that name lose it.
-            const other = m && m.techName !== keep.techName ? m.techName : undefined;
             return {
               fileName: p.fileName,
               place: m ? copyPlace(m) : "",
               on: p.on,
-              techName: other,
-              saves: other ? savesUsing(other, savegames) : [],
+              otherName: !!m && m.techName !== keep.techName,
             };
           }),
           windows,
+          lost,
         )
       : removeConfirmText(removing, windows);
     if (!(await safeFirstDialog(text, { safe: "Cancel", verb: removeVerb(windows) }))) return;
