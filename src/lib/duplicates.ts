@@ -76,6 +76,8 @@ export interface SameModLike extends CopyLike {
   author: string | null;
   dependencies: readonly string[];
   error?: string | null;
+  /** The game skips it (the name starts with a digit): never a copy to keep. */
+  ignoredDigitPrefix?: boolean;
 }
 
 /** Mods with one title and author under different tech names. */
@@ -106,19 +108,24 @@ export function sameModKey(techNames: readonly string[]): string {
 
 /**
  * Mods that share a modDesc title and author but not a tech name, as Problems' "Possibly the same
- * mod" lists them. Left out: rows that couldn't be read, mods with no title or no author, a group
- * where one mod needs another (an add-on that names its base mod isn't a copy of it), and groups
- * the user said aren't the same mod.
+ * mod" lists them. Left out: rows that couldn't be read, copies the game ignores (a name starting
+ * with a digit: Problems lists those on their own), mods with no title or no author, a group where
+ * one mod needs another (an add-on that names its base mod isn't a copy of it), a group with a
+ * different build in the mods folder (Problems has its own choices for that, as duplicateCopies
+ * leaves it out), and groups the user said aren't the same mod.
  * @param mods the scanned rows
  * @param notSame keys (sameModKey) the user answered "Not the same mod" for
+ * @param foreignFiles file names in the mods folder that aren't Silo's copy of their mod
  */
 export function possiblySameMod<M extends SameModLike>(
   mods: readonly M[],
   notSame: ReadonlySet<string> = new Set(),
+  foreignFiles: readonly string[] = [],
 ): PossibleGroup<M>[] {
+  const foreign = new Set(foreignFiles.map((f) => f.toLowerCase()));
   const groups = new Map<string, M[]>();
   for (const m of mods) {
-    if (m.error) continue;
+    if (m.error || m.ignoredDigitPrefix) continue;
     const title = same(m.title);
     const author = same(m.author);
     if (!title || !author) continue;
@@ -138,7 +145,8 @@ export function possiblySameMod<M extends SameModLike>(
   }
   const out: PossibleGroup<M>[] = [];
   for (const [key, names] of byKey) {
-    const scanned = mods.filter((m) => names.has(m.techName));
+    const scanned = mods.filter((m) => names.has(m.techName) && !m.ignoredDigitPrefix);
+    if (scanned.some((c) => foreign.has(entryName(c.path).toLowerCase()))) continue;
     const copies = scanned.filter((m) => !m.error);
     // An add-on that names its base mod isn't a copy of it: checked over every copy listed, a
     // differently titled one included, so Keep this one never offers to remove a needed mod.
@@ -203,6 +211,8 @@ export interface LostName {
   saves: string[];
   /** Some save couldn't be read (or none could be listed), so others may use it too. */
   unknown: boolean;
+  /** Mods staying in the library that need it (title, or tech name): they won't load without it. */
+  neededBy: string[];
 }
 
 /**
@@ -215,7 +225,7 @@ export interface LostName {
  */
 export function namesLost(
   removing: readonly CopyLike[],
-  all: readonly (CopyLike & { error?: string | null })[],
+  all: readonly (CopyLike & { error?: string | null; title?: string | null; dependencies?: readonly string[] })[],
   saves: readonly SaveLike[] | null,
 ): LostName[] {
   const going = new Set(removing.map((m) => m.path));
@@ -227,6 +237,13 @@ export function namesLost(
       techName,
       saves: savesUsing(techName, (saves ?? []).filter((s) => !s.error)),
       unknown: saves === null || saves.some((s) => !!s.error),
+      neededBy: [
+        ...new Set(
+          all
+            .filter((m) => !going.has(m.path) && (m.dependencies ?? []).includes(techName))
+            .map((m) => m.title ?? m.techName),
+        ),
+      ],
     }));
 }
 

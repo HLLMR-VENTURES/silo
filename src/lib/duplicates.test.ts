@@ -125,6 +125,15 @@ describe("possiblySameMod (#484)", () => {
     ]);
   });
 
+  it("leaves out copies the game ignores, and a group with a different build in the mods folder", () => {
+    const a = mod("FS25_Foo", "Foo", "Jane");
+    const ignored = mod("123_FS25_Foo", "Foo", "Jane", { ignoredDigitPrefix: true });
+    expect(possiblySameMod([a, ignored])).toEqual([]);
+    const b = mod("FS25_Foo_v2", "Foo", "Jane");
+    expect(possiblySameMod([a, ignored, b]).map((g) => g.copies)).toEqual([[a, b]]);
+    expect(possiblySameMod([a, b], new Set(), ["fs25_foo.ZIP"])).toEqual([]);
+  });
+
   it("leaves out a set the user called Not the same mod, until a copy under a new name joins it", () => {
     const a = mod("FS25_Foo", "Foo", "Jane");
     const b = mod("FS25_Foo_v2", "Foo", "Jane");
@@ -167,16 +176,26 @@ describe("namesLost (#484)", () => {
   it("names a tech name with no copy left, with its saves, and says when a save couldn't be read", () => {
     const a = c("FS25_A", "C:/mods/FS25_A.zip");
     const b = c("FS25_B", "C:/lib/FS25_B.zip");
-    expect(namesLost([b], [a, b], saves)).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: true }]);
-    expect(namesLost([b], [a, b], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false }]);
-    expect(namesLost([b], [a, b], null)).toEqual([{ techName: "FS25_B", saves: [], unknown: true }]);
+    expect(namesLost([b], [a, b], saves)).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: true, neededBy: [] }]);
+    expect(namesLost([b], [a, b], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false, neededBy: [] }]);
+    expect(namesLost([b], [a, b], null)).toEqual([{ techName: "FS25_B", saves: [], unknown: true, neededBy: [] }]);
   });
 
   it("an unreadable copy left behind keeps no name", () => {
     const a = c("FS25_A", "C:/mods/FS25_A.zip");
     const b = c("FS25_B", "C:/lib/FS25_B.zip");
     const brokenB = { ...c("FS25_B", "C:/lib/bad/FS25_B.zip"), error: "invalid zip" };
-    expect(namesLost([b], [a, b, brokenB], saves.slice(0, 1))).toEqual([{ techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false }]);
+    expect(namesLost([b], [a, b, brokenB], saves.slice(0, 1))).toEqual([
+      { techName: "FS25_B", saves: ["My Farm (slot 1)"], unknown: false, neededBy: [] },
+    ]);
+  });
+
+  it("names the mods staying that need a name with no copy left", () => {
+    const a = c("FS25_A", "C:/mods/FS25_A.zip");
+    const b = c("FS25_B", "C:/lib/FS25_B.zip");
+    const addon = { ...c("FS25_Addon", "C:/mods/FS25_Addon.zip"), title: "Add-on", dependencies: ["FS25_B"] };
+    const goingToo = { ...c("FS25_Other", "C:/mods/FS25_Other.zip"), title: "Other", dependencies: ["FS25_B"] };
+    expect(namesLost([b, goingToo], [a, b, addon, goingToo], []).find((l) => l.techName === "FS25_B")?.neededBy).toEqual(["Add-on"]);
   });
 
   it("leaves out a name another copy keeps, outside the removal or the kept one", () => {

@@ -859,7 +859,13 @@
         )
       : [];
     // One title and author under different file names (#484): a note, not counted in healthCount.
-    const possiblySame = possiblySameMod(mods, notSameMod);
+    const possiblySame = foreignChecked
+      ? possiblySameMod(
+          mods,
+          notSameMod,
+          foreignFiles.map((f) => f.fileName),
+        )
+      : [];
     return { missingDeps, corrupt, ignored, foreign: foreignFiles, duplicates, possiblySame };
   });
   const healthCount = $derived(

@@ -59,13 +59,13 @@ export function removeConfirmText(mods: RemovingMod[], windows: boolean): string
  *   loaded from the mods folder (`on`: the plan's own answer). `otherName`: a copy under another
  *   tech name than the kept one (#484), which says nothing about whether the kept one loads.
  * @param lost the tech names the removal leaves with no copy (`namesLost`), each with the saves
- *   that use it by that name and whether every save could be read
+ *   that use it by that name, whether every save could be read, and the mods staying that need it
  */
 export function keepConfirmText(
   keep: { fileName: string; place: string; loose: boolean; on: boolean | null },
   removing: { fileName: string; place: string; on: boolean; otherName?: boolean }[],
   windows: boolean,
-  lost: readonly { techName: string; saves: readonly string[]; unknown: boolean }[] = [],
+  lost: readonly { techName: string; saves: readonly string[]; unknown: boolean; neededBy?: readonly string[] }[] = [],
 ): string {
   const bin = binName(windows);
   const gone = removing.map((m) => `${m.fileName} (${m.place})`).join(", ");
@@ -94,7 +94,12 @@ export function keepConfirmText(
       const unsure = l.unknown
         ? ` Silo couldn't read ${n > 0 ? "every other" : "every"} savegame, so check that none uses ${l.techName} before you load it.`
         : "";
-      return used + unsure;
+      const needs = l.neededBy ?? [];
+      const needed =
+        needs.length > 0
+          ? ` ${needs.join(", ")} ${needs.length === 1 ? "needs" : "need"} ${l.techName}, so the game won't load ${needs.length === 1 ? "it" : "them"} without it.`
+          : "";
+      return used + unsure + needed;
     })
     .join("");
   return `Keep ${keep.fileName} (${keep.place}) and remove ${one ? "the other copy" : "the other copies"}, ${gone}? ${one ? "It goes" : "They go"} to the ${bin}, so you can restore ${one ? "it" : "them"} from there.${after}${saves}${asks(windows)}`;
