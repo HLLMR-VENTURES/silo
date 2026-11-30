@@ -56,11 +56,13 @@ export function removeConfirmText(mods: RemovingMod[], windows: boolean): string
  *   (`loose`), and whether the game loads it now (`on`: the plan's answer, from the files; null
  *   when it couldn't be told). Removing the others never touches it, so loaded it stays loaded.
  * @param removing the copies that go, each with where it is and whether the plan parks it or it's
- *   loaded from the mods folder (`on`: the plan's own answer)
+ *   loaded from the mods folder (`on`: the plan's own answer). A copy under another tech name than
+ *   the kept one (#484) can carry `techName` and the savegames that use it by that name (`saves`):
+ *   those saves lose it, so the confirmation names them.
  */
 export function keepConfirmText(
   keep: { fileName: string; place: string; loose: boolean; on: boolean | null },
-  removing: { fileName: string; place: string; on: boolean }[],
+  removing: { fileName: string; place: string; on: boolean; techName?: string; saves?: readonly string[] }[],
   windows: boolean,
 ): string {
   const bin = binName(windows);
@@ -78,7 +80,15 @@ export function keepConfirmText(
         : keep.on === false
           ? " The copy you keep stays parked."
           : " Afterwards, check in the Library whether the mod is on.";
-  return `Keep ${keep.fileName} (${keep.place}) and remove ${one ? "the other copy" : "the other copies"}, ${gone}? ${one ? "It goes" : "They go"} to the ${bin}, so you can restore ${one ? "it" : "them"} from there.${after}${asks(windows)}`;
+  // A save names its mods by tech name: one that uses a copy going under another name loses it.
+  const saves = removing
+    .filter((m) => m.techName && m.saves && m.saves.length > 0)
+    .map((m) => {
+      const n = m.saves!.length;
+      return ` ${m.saves!.join(", ")} ${n === 1 ? "uses" : "use"} ${m.techName} by that name, so the game will say it's missing when you load ${n === 1 ? "that save" : "those saves"}.`;
+    })
+    .join("");
+  return `Keep ${keep.fileName} (${keep.place}) and remove ${one ? "the other copy" : "the other copies"}, ${gone}? ${one ? "It goes" : "They go"} to the ${bin}, so you can restore ${one ? "it" : "them"} from there.${after}${saves}${asks(windows)}`;
 }
 
 /** The confirm button's words. */

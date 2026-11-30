@@ -160,7 +160,7 @@
   import { createScanSettler, focusRescanAllowed, rescanGate, waitWhile } from "./lib/state/rescanGate";
   import { describeError, formatDetail, isWindowsPlatform, MOVE_UNFINISHED_COPY } from "./lib/errorCopy";
   import { keepConfirmText, removeConfirmText, removedText, removeVerb } from "./lib/removeMods";
-  import { copyPlace, duplicateCopies } from "./lib/duplicates";
+  import { copyPlace, duplicateCopies, loadNotSame, possiblySameMod, saveNotSame, savesUsing } from "./lib/duplicates";
   import { foreignChecker } from "./lib/noteRescan";
   import {
     info,
@@ -533,6 +533,14 @@
   const isOn = (m: ModEntry) => rowActive(m, activeSet, shadowed);
 
   let savegames = $state<Savegame[]>([]);
+  /** Possibly-same groups the user answered "Not the same mod" for (#484), kept in localStorage. */
+  let notSameMod = $state<Set<string>>(loadNotSame());
+  function markNotSame(key: string) {
+    const next = new Set(notSameMod);
+    next.add(key);
+    notSameMod = next;
+    saveNotSame(next);
+  }
   let conflicts = $state<Conflict[]>([]);
   let conflictTimer: ReturnType<typeof setTimeout> | undefined;
   // A silo://collection?url=… deep link: opens Mod sets → Open a shared set with a preview.
@@ -849,7 +857,9 @@
           foreignFiles.map((f) => f.fileName),
         )
       : [];
-    return { missingDeps, corrupt, ignored, foreign: foreignFiles, duplicates };
+    // One title and author under different file names (#484): a note, not counted in healthCount.
+    const possiblySame = possiblySameMod(mods, notSameMod);
+    return { missingDeps, corrupt, ignored, foreign: foreignFiles, duplicates, possiblySame };
   });
   const healthCount = $derived(
     health.missingDeps.length +
@@ -2791,7 +2801,15 @@
           // `on` from the plan: what carrying it out parks (or bins from the mods folder).
           plan.items.map((p) => {
             const m = byPath.get(p.path);
-            return { fileName: p.fileName, place: m ? copyPlace(m) : "", on: p.on };
+            // A copy under another tech name (#484): the saves that use that name lose it.
+            const other = m && m.techName !== keep.techName ? m.techName : undefined;
+            return {
+              fileName: p.fileName,
+              place: m ? copyPlace(m) : "",
+              on: p.on,
+              techName: other,
+              saves: other ? savesUsing(other, savegames) : [],
+            };
           }),
           windows,
         )
@@ -4723,6 +4741,8 @@
               lockReason={fgLock.reason}
               loadsNow={isOn}
               onKeepCopy={(keep, others) => void removeMods(others, keep)}
+              savesUsing={(t) => savesUsing(t, savegames)}
+              onNotSame={markNotSame}
             />
           </ViewBoundary>
         {/snippet}

@@ -1,6 +1,16 @@
 // Two copies of one mod (#423): which tech names Problems lists.
 import { describe, expect, it } from "vitest";
-import { copyPlace, duplicateCopies, loadedCopy } from "./duplicates";
+import {
+  copyPlace,
+  duplicateCopies,
+  loadNotSame,
+  loadedCopy,
+  NOT_SAME_KEY,
+  possiblySameMod,
+  sameModKey,
+  saveNotSame,
+  savesUsing,
+} from "./duplicates";
 
 const row = (techName: string, path: string) => ({ techName, path });
 
@@ -44,5 +54,89 @@ describe("duplicateCopies", () => {
 
   it("is empty with one copy of each", () => {
     expect(duplicateCopies([row("FS25_A", "a"), row("FS25_B", "b")])).toEqual([]);
+  });
+});
+
+describe("possiblySameMod (#484)", () => {
+  const mod = (techName: string, title: string | null, author: string | null, over: Record<string, unknown> = {}) => ({
+    techName,
+    path: `C:/mods/${techName}.zip`,
+    title,
+    author,
+    dependencies: [] as string[],
+    ...over,
+  });
+
+  it("groups mods with one title and author under different tech names, ignoring case and spacing", () => {
+    const a = mod("FS25_Foo", "Foo Loader", "Jane");
+    const b = mod("FS25_Foo_v2", " foo  loader ", "JANE");
+    const other = mod("FS25_Bar", "Bar", "Jane");
+    expect(possiblySameMod([a, other, b])).toEqual([{ key: "FS25_Foo|FS25_Foo_v2", copies: [a, b] }]);
+  });
+
+  it("leaves out one tech name found twice (that's More than one copy), and different authors", () => {
+    const zip = mod("FS25_Foo", "Foo", "Jane");
+    const folder = mod("FS25_Foo", "Foo", "Jane", { path: "C:/mods/FS25_Foo" });
+    const otherAuthor = mod("FS25_Foo2", "Foo", "John");
+    expect(possiblySameMod([zip, folder, otherAuthor])).toEqual([]);
+  });
+
+  it("keeps every copy when one of the names is also found twice", () => {
+    const zip = mod("FS25_Foo", "Foo", "Jane");
+    const folder = mod("FS25_Foo", "Foo", "Jane", { path: "C:/mods/FS25_Foo" });
+    const renamed = mod("FS25_Foo (1)", "Foo", "Jane");
+    expect(possiblySameMod([zip, folder, renamed])).toEqual([{ key: "FS25_Foo|FS25_Foo (1)", copies: [zip, folder, renamed] }]);
+  });
+
+  it("leaves out mods with no title or author, unreadable ones, and an add-on that needs its base mod", () => {
+    expect(possiblySameMod([mod("FS25_A", null, "Jane"), mod("FS25_B", null, "Jane")])).toEqual([]);
+    expect(possiblySameMod([mod("FS25_A", "Foo", ""), mod("FS25_B", "Foo", " ")])).toEqual([]);
+    expect(possiblySameMod([mod("FS25_A", "Foo", "Jane", { error: "invalid zip" }), mod("FS25_B", "Foo", "Jane")])).toEqual([]);
+    const base = mod("FS25_Pack", "Shed Pack", "Jane");
+    const addon = mod("FS25_PackExtra", "Shed Pack", "Jane", { dependencies: ["FS25_Pack"] });
+    expect(possiblySameMod([base, addon])).toEqual([]);
+  });
+
+  it("leaves out a set the user called Not the same mod, until a copy under a new name joins it", () => {
+    const a = mod("FS25_Foo", "Foo", "Jane");
+    const b = mod("FS25_Foo_v2", "Foo", "Jane");
+    const notSame = new Set([sameModKey(["FS25_Foo_v2", "FS25_Foo"])]);
+    expect(possiblySameMod([a, b], notSame)).toEqual([]);
+    const c = mod("FS25_Foo_v3", "Foo", "Jane");
+    expect(possiblySameMod([a, b, c], notSame).map((g) => g.key)).toEqual(["FS25_Foo|FS25_Foo_v2|FS25_Foo_v3"]);
+  });
+});
+
+describe("Not the same mod answers (#484)", () => {
+  const store = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+  };
+
+  it("round-trips, and reads nothing from missing, broken or failing storage", () => {
+    const s = store();
+    saveNotSame(new Set(["b|c", "a|b"]), s);
+    expect(s.m.get(NOT_SAME_KEY)).toBe('["a|b","b|c"]');
+    expect(loadNotSame(s)).toEqual(new Set(["a|b", "b|c"]));
+    expect(loadNotSame(null)).toEqual(new Set());
+    s.m.set(NOT_SAME_KEY, "{not json");
+    expect(loadNotSame(s)).toEqual(new Set());
+    s.m.set(NOT_SAME_KEY, '["a|b", 3]');
+    expect(loadNotSame(s)).toEqual(new Set(["a|b"]));
+    const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+    expect(loadNotSame(throwing)).toEqual(new Set());
+    expect(() => saveNotSame(new Set(["a|b"]), throwing)).not.toThrow();
+  });
+});
+
+describe("savesUsing (#484)", () => {
+  it("names the saves that list a tech name, as Mod sets names them", () => {
+    const saves = [
+      { index: 1, name: "My Farm", mods: [{ modName: "FS25_Foo" }] },
+      { index: 2, name: "Second", mods: [{ modName: "FS25_Foo_v2" }] },
+      { index: 3, name: "Third", mods: [{ modName: "FS25_Foo" }, { modName: "FS25_Bar" }] },
+    ];
+    expect(savesUsing("FS25_Foo", saves)).toEqual(["My Farm (slot 1)", "Third (slot 3)"]);
+    expect(savesUsing("FS25_None", saves)).toEqual([]);
   });
 });

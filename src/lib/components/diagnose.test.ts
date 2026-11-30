@@ -132,6 +132,34 @@ function entry(techName: string, over: Partial<ModEntry> = {}): ModEntry {
 }
 
 describe("Problems", () => {
+  it("notes a possibly-same mod without counting it, with each copy's saves, Keep this one and Not the same mod (#484)", async () => {
+    const user = userEvent.setup();
+    const old = entry("FS25_Foo", { title: "Foo", path: "C:/mods/archive/Tools/FS25_Foo.zip", organized: true, version: "1.0.0.0", mtimeMs: 0 });
+    const renamed = entry("FS25_Foo_v2", { title: "Foo", path: "C:/mods/FS25_Foo_v2.zip", organized: false, version: "2.0.0.0", mtimeMs: 0 });
+    const onKeepCopy = vi.fn();
+    const onNotSame = vi.fn();
+    render(ProblemsPanel, {
+      health: { missingDeps: [], corrupt: [], ignored: [], foreign: [], possiblySame: [{ key: "FS25_Foo|FS25_Foo_v2", copies: [old, renamed] }] },
+      onResolveForeign: vi.fn(),
+      loadsNow: (m: ModEntry) => m.path === renamed.path,
+      savesUsing: (t: string) => (t === "FS25_Foo" ? ["My Farm (slot 1)"] : []),
+      onKeepCopy,
+      onNotSame,
+    });
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Nothing needs attention");
+    expect(screen.getByRole("heading", { level: 4 })).toHaveTextContent("Note: possibly the same mod (1)");
+    expect(screen.getByText(/same title and author but different file names/)).toBeInTheDocument();
+    const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
+    expect(copies[0].querySelector(".copy-what")!.textContent).toBe("FS25_Foo.zip, in your library, Tools, 1.0.0.0 · used by My Farm (slot 1)");
+    expect(copies[0]).not.toHaveTextContent("· on");
+    expect(copies[1].querySelector(".copy-what")!.textContent).toBe("FS25_Foo_v2.zip, in your mods folder, 2.0.0.0 · on");
+    expect(copies[1]).not.toHaveTextContent("used by");
+    await user.click(screen.getAllByRole("button", { name: "Keep this one" })[1]);
+    expect(onKeepCopy).toHaveBeenCalledWith(renamed, [old]);
+    await user.click(screen.getByRole("button", { name: "Not the same mod" }));
+    expect(onNotSame).toHaveBeenCalledWith("FS25_Foo|FS25_Foo_v2");
+  });
+
   it("shows each copy's file date, and nothing for a date the scan couldn't read (#482)", () => {
     const newer = entry("FS25_Foo", { path: "C:/mods/FS25_Foo.zip", mtimeMs: Date.UTC(2026, 10, 29, 12) });
     const unknown = entry("FS25_Foo", { path: "C:/mods/archive/FS25_Foo.zip", mtimeMs: 0 });
@@ -140,7 +168,7 @@ describe("Problems", () => {
       onResolveForeign: vi.fn(),
     });
     const copies = screen.getAllByRole("listitem").filter((li) => li.classList.contains("copy"));
-    expect(copies[0]).toHaveTextContent(`· modified ${fileDateLabel(newer.mtimeMs)}`);
+    expect(copies[0].querySelector(".copy-what")!.textContent).toBe(`FS25_Foo.zip, in your mods folder, unknown version · modified ${fileDateLabel(newer.mtimeMs)}`);
     expect(copies[1]).not.toHaveTextContent("modified");
   });
 

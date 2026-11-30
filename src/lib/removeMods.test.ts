@@ -95,6 +95,24 @@ describe("removedText", () => {
 });
 
 describe("keepConfirmText (#423)", () => {
+  it("names the savegames that use a copy going under another name (#484)", () => {
+    const keep = { fileName: "FS25_Foo_v2.zip", place: "in your mods folder", loose: true, on: true };
+    const text = keepConfirmText(
+      keep,
+      [
+        { fileName: "FS25_Foo.zip", place: "in your library, Vehicles", on: false, techName: "FS25_Foo", saves: ["My Farm (slot 1)", "Third (slot 3)"] },
+        { fileName: "FS25_Foo (1).zip", place: "in your mods folder", on: true, techName: "FS25_Foo (1)", saves: [] },
+      ],
+      true,
+    );
+    expect(text).toContain(
+      "The copy you keep stays in your mods folder, so the game loads it. My Farm (slot 1), Third (slot 3) use FS25_Foo by that name, so the game will say it's missing when you load those saves. If Windows",
+    );
+    expect(text).not.toContain("FS25_Foo (1) by that name");
+    const single = keepConfirmText(keep, [{ fileName: "FS25_Foo.zip", place: "in your mods folder", on: false, techName: "FS25_Foo", saves: ["My Farm (slot 1)"] }], true);
+    expect(single).toContain("My Farm (slot 1) uses FS25_Foo by that name, so the game will say it's missing when you load that save.");
+  });
+
   const lib = { fileName: "FS25_Foo.zip", place: "in your library, Vehicles", loose: false, on: false };
   const folder = { fileName: "FS25_Foo", place: "in your mods folder", on: true };
 

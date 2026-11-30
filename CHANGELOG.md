@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so you can tell which of two copies is newer without opening the folder. **Diagnose → Problems
   → More than one copy of a mod** shows each copy's date too. Thanks to lechuza007 on the Silo
   Discord for the idea. (#482)
+- **Diagnose → Problems** notes mods that are **possibly the same mod** saved under different file
+  names, like `FS25_Foo.zip` and `FS25_Foo_v2.zip`: same title and author, different Mod IDs, so
+  the game loads both. Each copy shows its version, date, whether it's on and which savegames use
+  it. **Keep this one** sends the others to the Recycle Bin, and its confirmation names any
+  savegame that uses a copy being removed. **Not the same mod** hides the note for that set of
+  mods for good. It's a note rather than a problem, because two different mods can share a
+  title. Thanks again to lechuza007. (#484)
 
 ## [1.0.7] - 2026-11-25
 
