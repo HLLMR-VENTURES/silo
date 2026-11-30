@@ -8178,6 +8178,19 @@ async fn game_files() -> Result<GameFiles, String> {
     .await
 }
 
+/// The savegames, or an error when Silo couldn't look at all of them: no user folder, or a folder
+/// or entry it couldn't read. For warnings that must not read "no save uses it" from "couldn't
+/// look" (#484).
+#[tauri::command]
+async fn get_savegames_checked() -> Result<Vec<savegame::Savegame>, String> {
+    off_main(|| {
+        let dir = gameprofile::user_dir(gameprofile::Place::Savegames)
+            .ok_or_else(|| "Silo couldn't find Farming Simulator 25's user folder.".to_string())?;
+        savegame::list_savegames_strict(&dir)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn get_savegames() -> Result<Vec<savegame::Savegame>, String> {
     off_main(|| {
@@ -8399,6 +8412,7 @@ pub fn run() {
         export_set_file,
         shared_file_kind,
         get_savegames,
+        get_savegames_checked,
         game_files,
         backup_savegame,
         detect_conflicts,

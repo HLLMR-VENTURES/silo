@@ -534,6 +534,12 @@ export function getSavegames(): Promise<Savegame[]> {
   return invoke<Savegame[]>("get_savegames");
 }
 
+/** The savegames, rejecting when Silo couldn't look at all of them (no user folder, a folder or
+ *  entry it couldn't read): for warnings that must not take "couldn't look" for "none" (#484). */
+export function getSavegamesChecked(): Promise<Savegame[]> {
+  return invoke<Savegame[]>("get_savegames_checked");
+}
+
 /** Savegames, the user folder and the mods with settings, read from one FS25 profile (#387). */
 export interface GameFiles {
   userDir: string | null;

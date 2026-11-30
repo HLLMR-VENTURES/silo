@@ -210,14 +210,36 @@ fn is_plain_dir(p: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// List all savegames under the FS25 user dir, parsed and sorted by slot.
+/// List all savegames under the FS25 user dir, parsed and sorted by slot. What can't be read
+/// (the folder, an entry in it) is left out; [`list_savegames_strict`] says so instead.
 pub fn list_savegames(user_dir: &Path) -> Vec<Savegame> {
+    collect_savegames(user_dir, false).unwrap_or_default()
+}
+
+/// [`list_savegames`], but an error when the folder or any entry in it couldn't be read, so a
+/// caller that warns about saves (#484) can tell "no save uses it" from "couldn't look".
+pub fn list_savegames_strict(user_dir: &Path) -> Result<Vec<Savegame>, String> {
+    collect_savegames(user_dir, true)
+}
+
+fn collect_savegames(user_dir: &Path, strict: bool) -> Result<Vec<Savegame>, String> {
     let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(user_dir) else {
-        return out;
+    let rd = match std::fs::read_dir(user_dir) {
+        Ok(rd) => rd,
+        Err(e) if strict => return Err(format!("{}: {e}", user_dir.display())),
+        Err(_) => return Ok(out),
     };
-    for entry in rd.flatten() {
+    for entry in rd {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) if strict => return Err(format!("{}: {e}", user_dir.display())),
+            Err(_) => continue,
+        };
         // A real folder only: a symlink or junction named like a savegame points somewhere else.
+        if strict {
+            std::fs::symlink_metadata(entry.path())
+                .map_err(|e| format!("{}: {e}", entry.path().display()))?;
+        }
         if !is_plain_dir(&entry.path()) {
             continue;
         }
@@ -234,7 +256,7 @@ pub fn list_savegames(user_dir: &Path) -> Vec<Savegame> {
         }
     }
     out.sort_by_key(|s| s.index);
-    out
+    Ok(out)
 }
 
 /// Copy `src` into `dst`, a folder this backup has just created (`backup_destination`).
@@ -498,6 +520,14 @@ mod tests {
         assert_eq!(saves.len(), 2);
         assert_eq!(saves[0].mods.len(), 2);
         assert!(saves[0].error.is_none());
+        // The strict listing finds the same saves (a cut-off save is listed with its error).
+        let strict = list_savegames_strict(&root).unwrap();
+        assert_eq!(strict.len(), 2);
+        assert_eq!(strict[1].error, saves[1].error);
+        // A folder that can't be read is an error there, and no saves in the lenient one (#484).
+        let missing = root.join("not-here");
+        assert!(list_savegames_strict(&missing).is_err());
+        assert!(list_savegames(&missing).is_empty());
         assert_eq!(saves[1].folder, "savegame2");
         assert!(saves[1].mods.is_empty(), "no partial mod list");
         assert!(saves[1].error.as_deref().unwrap().contains("cut off"));

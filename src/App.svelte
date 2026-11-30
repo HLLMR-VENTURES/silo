@@ -38,6 +38,7 @@
     flatten,
     clearScanCache,
     getSavegames,
+    getSavegamesChecked,
     gameFiles,
     backupSavegame,
     detectConflicts,
@@ -2794,7 +2795,8 @@
     const going = plan.items.map((p) => byPath.get(p.path)).filter((m): m is ModEntry => !!m);
     let lost: ReturnType<typeof namesLost> = [];
     if (keep && going.some((m) => m.techName !== keep.techName)) {
-      const saves = await getSavegames().catch(() => null);
+      // null when Silo couldn't look at every save: the confirmation then says to check.
+      const saves = await getSavegamesChecked().catch(() => null);
       lost = namesLost(going, mods, saves);
     }
     const text = keep

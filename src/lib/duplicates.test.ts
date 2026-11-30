@@ -98,6 +98,14 @@ describe("possiblySameMod (#484)", () => {
     expect(possiblySameMod([base, addon])).toEqual([]);
   });
 
+  it("lists every copy of the group's tech names, a differently titled one included", () => {
+    const oldA = mod("FS25_A", "Foo", "Jane", { path: "C:/lib/old/FS25_A.zip" });
+    const newA = mod("FS25_A", "Foo Deluxe", "Jane", { path: "C:/lib/new/FS25_A.zip" });
+    const b = mod("FS25_B", "Foo", "Jane");
+    const broken = mod("FS25_A", null, null, { path: "C:/lib/bad/FS25_A.zip", error: "invalid zip" });
+    expect(possiblySameMod([oldA, newA, b, broken])).toEqual([{ key: "FS25_A|FS25_B", copies: [oldA, newA, b] }]);
+  });
+
   it("lists one set of tech names once, even when its copies carry two titles", () => {
     const oldA = mod("FS25_A", "Foo", "Jane", { path: "C:/lib/old/FS25_A.zip" });
     const oldB = mod("FS25_B", "Foo", "Jane", { path: "C:/lib/old/FS25_B.zip" });

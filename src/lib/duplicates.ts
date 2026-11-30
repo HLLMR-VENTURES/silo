@@ -82,7 +82,8 @@ export interface SameModLike extends CopyLike {
 export interface PossibleGroup<M extends SameModLike> {
   /** The sorted tech names, joined: what "Not the same mod" remembers. */
   key: string;
-  /** Every copy, in scan order (more than one can share a tech name). */
+  /** Every readable scanned copy of those tech names, in scan order, whatever its title: more
+   *  than one can share a tech name, and which of those loads is judged across all of them. */
   copies: M[];
 }
 
@@ -124,19 +125,19 @@ export function possiblySameMod<M extends SameModLike>(
     else groups.set(k, [m]);
   }
   // Two title groups can hold the same tech names (old copies titled one way, newer ones
-  // another): they're one set of mods, listed once under its key.
-  const byKey = new Map<string, M[]>();
+  // another): they're one set of mods, listed once under its key, with every copy of each name.
+  const byKey = new Map<string, Set<string>>();
   for (const copies of groups.values()) {
     const names = new Set(copies.map((c) => c.techName));
     if (names.size < 2) continue;
     if (copies.some((c) => c.dependencies.some((d) => d !== c.techName && names.has(d)))) continue;
     const key = sameModKey([...names]);
-    if (notSame.has(key)) continue;
-    const list = byKey.get(key);
-    if (list) list.push(...copies.filter((c) => !list.some((o) => o.path === c.path)));
-    else byKey.set(key, [...copies]);
+    if (!notSame.has(key)) byKey.set(key, names);
   }
-  return [...byKey].map(([key, copies]) => ({ key, copies }));
+  return [...byKey].map(([key, names]) => ({
+    key,
+    copies: mods.filter((m) => !m.error && names.has(m.techName)),
+  }));
 }
 
 /** Where "Not the same mod" answers are kept, in localStorage. */
