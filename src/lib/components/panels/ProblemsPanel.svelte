@@ -5,13 +5,13 @@
   //   <ProblemsPanel {health} isActive={(t) => active.has(t)} onFindInBrowse={find}
   //     onShowFile={reveal} onPark={park} onResolveForeign={resolveForeign} />
   // Groups: missing a required mod [Find in Browse], can't be read [Show file] [Park], ignored
-  // by the game because the name starts with a digit [Show file], and a different build in the
+  // by the game for its file name [Show file], and a different build in the
   // mods folder [Use this version] [Keep Silo's]. Last, a note that isn't counted as a problem:
   // possibly the same mod under different file names (#484) [Keep this one] [Not the same mod].
   import Button from "../../ui/Button.svelte";
   import { formatCount, plural } from "../../plural";
   import type { ModEntry } from "../../types";
-  import { displayVersion, fileDateLabel } from "../../format";
+  import { displayVersion, fileDateLabel, gameSkipsName } from "../../format";
 
   interface ForeignFile {
     techName: string;
@@ -184,14 +184,20 @@
   {/if}
 
   {#if health.ignored.length > 0}
-    <h4 class="hz-group">Ignored by the game: the name starts with a number ({formatCount(health.ignored.length)})</h4>
+    <h4 class="hz-group">Ignored by the game: the file name ({formatCount(health.ignored.length)})</h4>
     <ul class="rows">
       {#each health.ignored as m (m.techName)}
         <li class="hz-row">
           <div class="hz-name">{name(m)}</div>
           <p class="hz-detail">
-            The game skips any mod whose file name starts with a number, like <code>{m.techName}</code>. Renaming the file
-            would change its Mod ID, so ask its author for a fixed build.
+            {#if /^[0-9]/.test(m.techName)}
+              The game skips any mod whose file name starts with a number, like <code>{m.techName}</code>. Renaming the file
+              would change its Mod ID, so ask its author for a fixed build.
+            {:else}
+              The game only accepts letters, numbers and _ in a mod's file name, so it skips <code>{m.techName}</code>. If
+              it's a second download of a mod you have (Windows adds " (1)"), remove it; otherwise rename it to the name its
+              author gave it.
+            {/if}
           </p>
           {#if onShowFile}
             <div class="hz-actions">
@@ -265,16 +271,17 @@
             {#each g.copies as c (c.path)}
               {@const date = fileDateLabel(c.mtimeMs)}
               {@const saves = savesUsing(c.techName)}
+              {@const skipped = c.ignoredDigitPrefix || gameSkipsName(c.techName)}
               <li class="copy">
                 <span class="copy-what">
-                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if loadedCopy(
+                  <code>{entry(c)}</code>, {copyPlace(c)}, {ver(c.version)}{#if date}{` · modified ${date}`}{/if}{#if skipped}<span class="loads">{" · the game skips this name"}</span>{:else if loadedCopy(
                     (g.scanned ?? g.copies).filter((o) => o.techName === c.techName),
                     loadsNow,
                   ) === c}<span class="loads">{" · on"}</span>{/if}{#if saves.length > 0}<span class="loads"
                       >{` · used by ${saves.join(", ")}`}</span
                     >{/if}
                 </span>
-                {#if onKeepCopy}
+                {#if onKeepCopy && !skipped}
                   <Button
                     size="sm"
                     disabled={!!lockReason}

@@ -838,7 +838,7 @@
   }
 
   // Library health: missing dependencies, corrupt/unreadable mods, and mods the
-  // game silently ignores (name starts with a digit).
+  // game silently ignores for their name (a leading digit or another character, #484).
   const health = $derived.by(() => {
     const lib = new Set(mods.map((m) => m.techName));
     const missingDeps: { mod: ModEntry; missing: string[] }[] = [];
@@ -968,7 +968,7 @@
     for (const d of health.missingDeps) {
       L.push(`- Missing dependency: ${d.mod.title ?? d.mod.techName} needs ${d.missing.join(", ")}`);
     }
-    for (const m of health.ignored) L.push(`- Ignored (digit prefix): ${m.techName}`);
+    for (const m of health.ignored) L.push(`- Ignored (file name): ${m.techName}`);
     for (const m of health.corrupt) L.push(`- Corrupt: ${m.techName}: ${m.error}`);
     for (const f of health.foreign)
       L.push(`- Foreign file at a managed name: ${f.fileName} (isn't Silo's, left untouched)`);

@@ -6,6 +6,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { save, open, confirm as pluginConfirm, message as pluginMessage } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir, openUrl } from "@tauri-apps/plugin-opener";
 import { toAppError } from "./errors";
+import { gameSkipsName } from "./format";
 import { serial } from "./serial";
 export { serial } from "./serial";
 import type {
@@ -362,11 +363,15 @@ export function onRelinkProgress(cb: (done: number, total: number) => void): Pro
 /** `linkCatalog`: afterwards, link zips Silo installed under another name before it kept
  *  catalog links (#402). It asks the catalog about some mod names, so only with the user's
  *  leave (the startup update check). */
-export function scanMods(
+export async function scanMods(
   roots?: string[],
   linkCatalog = false,
 ): Promise<ScanResult> {
-  return invoke<ScanResult>("scan_mods", { roots: roots ?? null, linkCatalog });
+  const r = await invoke<ScanResult>("scan_mods", { roots: roots ?? null, linkCatalog });
+  // The scan flags only a leading digit; the game also skips other characters (#484). Every
+  // "Ignored name" badge, filter, count and Problems row follows this flag.
+  for (const m of r.mods) if (!m.ignoredDigitPrefix && gameSkipsName(m.techName)) m.ignoredDigitPrefix = true;
+  return r;
 }
 
 /** Silo linked library mods (these techNames) to their catalog entries in the background

@@ -76,7 +76,7 @@ export interface SameModLike extends CopyLike {
   author: string | null;
   dependencies: readonly string[];
   error?: string | null;
-  /** The game skips it (the name starts with a digit): never a copy to keep. */
+  /** The game skips it for its name: listed, but never offered as the copy to keep. */
   ignoredDigitPrefix?: boolean;
 }
 
@@ -108,8 +108,9 @@ export function sameModKey(techNames: readonly string[]): string {
 
 /**
  * Mods that share a modDesc title and author but not a tech name, as Problems' "Possibly the same
- * mod" lists them. Left out: rows that couldn't be read, copies the game ignores (a name starting
- * with a digit: Problems lists those on their own), mods with no title or no author, a group where
+ * mod" lists them. A copy the game skips for its name (a second download saved as
+ * `FS25_Foo (1).zip`) is listed like any other; Problems just never offers it as the one to keep.
+ * Left out: rows that couldn't be read, mods with no title or no author, a group where
  * one mod needs another (an add-on that names its base mod isn't a copy of it), a group with a
  * different build in the mods folder (Problems has its own choices for that, as duplicateCopies
  * leaves it out), and groups the user said aren't the same mod.
@@ -125,7 +126,7 @@ export function possiblySameMod<M extends SameModLike>(
   const foreign = new Set(foreignFiles.map((f) => f.toLowerCase()));
   const groups = new Map<string, M[]>();
   for (const m of mods) {
-    if (m.error || m.ignoredDigitPrefix) continue;
+    if (m.error) continue;
     const title = same(m.title);
     const author = same(m.author);
     if (!title || !author) continue;
@@ -145,7 +146,7 @@ export function possiblySameMod<M extends SameModLike>(
   }
   const out: PossibleGroup<M>[] = [];
   for (const [key, names] of byKey) {
-    const scanned = mods.filter((m) => names.has(m.techName) && !m.ignoredDigitPrefix);
+    const scanned = mods.filter((m) => names.has(m.techName));
     if (scanned.some((c) => foreign.has(entryName(c.path).toLowerCase()))) continue;
     const copies = scanned.filter((m) => !m.error);
     // An add-on that names its base mod isn't a copy of it: checked over every copy listed, a

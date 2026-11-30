@@ -30,6 +30,16 @@ export function modSizeLabel(m: { kind: string; size: number }): string | null {
 }
 
 /**
+ * Whether the game skips a mod for its name (#484). FS25's log gives the rule: "Characters
+ * allowed: (_, A-Z, a-z, 0-9). The first character must not be a digit". So a second download
+ * Windows saved as `FS25_Foo (1).zip` is skipped, as is `07_Foo.zip`.
+ * @param techName the mod's file name without `.zip`
+ */
+export function gameSkipsName(techName: string): boolean {
+  return !/^[A-Za-z_][A-Za-z0-9_]*$/.test(techName);
+}
+
+/**
  * A mod file's date for display, "Nov 29, 2026, 4:47 PM" in the user's locale: the zip's or
  * folder's own modified time, what Windows Explorer shows as Date modified (#482). Null when the
  * scan couldn't read it (0).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayPath, displayVersion, fileDateLabel, modSizeLabel } from "./format";
+import { displayPath, displayVersion, fileDateLabel, gameSkipsName, modSizeLabel } from "./format";
 
 describe("displayVersion (C2)", () => {
   it("strips a leading v, V or V. and never adds one", () => {
@@ -44,6 +44,13 @@ describe("Updates row versions (C2)", () => {
     const { versionChange, isNewerVersion } = await import("./updates/sections");
     expect(versionChange({ current: "1.5.0.0", latest: "V.1.6.4.0" })).toBe("1.5.0.0 → 1.6.4.0");
     expect(isNewerVersion("V.1.6.4.0", "1.5.0.0")).toBe(true);
+  });
+});
+
+describe("gameSkipsName (#484)", () => {
+  it("follows the game's rule: letters, digits and _, not starting with a digit", () => {
+    for (const ok of ["FS25_Foo", "fs25_foo_v2", "_Foo", "A"]) expect(gameSkipsName(ok)).toBe(false);
+    for (const bad of ["FS25_Foo (1)", "FS25_Foo(1)", "07_Foo", "FS25-Foo", "FS25_Foo.v2", "FS25_Föo", ""]) expect(gameSkipsName(bad)).toBe(true);
   });
 });
 

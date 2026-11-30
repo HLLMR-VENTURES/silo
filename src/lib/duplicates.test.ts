@@ -125,12 +125,15 @@ describe("possiblySameMod (#484)", () => {
     ]);
   });
 
-  it("leaves out copies the game ignores, and a group with a different build in the mods folder", () => {
+  it("lists a copy the game skips for its name (it's often the one to remove)", () => {
     const a = mod("FS25_Foo", "Foo", "Jane");
-    const ignored = mod("123_FS25_Foo", "Foo", "Jane", { ignoredDigitPrefix: true });
-    expect(possiblySameMod([a, ignored])).toEqual([]);
+    const again = mod("FS25_Foo (1)", "Foo", "Jane", { ignoredDigitPrefix: true });
+    expect(possiblySameMod([a, again]).map((g) => g.copies)).toEqual([[a, again]]);
+  });
+
+  it("leaves out a group with a different build in the mods folder", () => {
+    const a = mod("FS25_Foo", "Foo", "Jane");
     const b = mod("FS25_Foo_v2", "Foo", "Jane");
-    expect(possiblySameMod([a, ignored, b]).map((g) => g.copies)).toEqual([[a, b]]);
     expect(possiblySameMod([a, b], new Set(), ["fs25_foo.ZIP"])).toEqual([]);
   });
 
