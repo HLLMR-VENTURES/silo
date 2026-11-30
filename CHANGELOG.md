@@ -32,7 +32,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it. **Keep this one** sends the others to the Recycle Bin, and its confirmation names any
   savegame that uses a copy being removed. **Not the same mod** hides the note for that set of
   mods for good. It's a note rather than a problem, because two different mods can share a
-  title. Thanks again to lechuza007. (#484)
+  title. A copy the game skips for its name is listed too, but never offered as the one to keep.
+  Thanks again to lechuza007. (#484)
+
+### Changed
+
+- Building Silo from source needs Rust 1.90 or newer, the version its libraries need. The
+  stated minimum (1.77) was out of date. (#462)
+
+### Fixed
+
+- **Ignored name** now also catches file names with a character the game doesn't accept. The
+  game only loads a mod whose file name uses letters, numbers and `_` and doesn't start with a
+  number, so a second download that Windows saved as `FS25_Foo (1).zip` was skipped without Silo
+  saying so. Before, Silo only caught a leading number. (#484)
+- **Remove from library** and **Keep this one** check that nothing changed since you confirmed
+  using each file's modified time at full precision instead of to the millisecond, and read each
+  file in a folder mod directly. A file replaced within the same millisecond is now caught too.
+  (#446)
+
+### Security
+
+- Silo reads mod zips with `zip` 9.8.2, which rejects a zip built to look different to different
+  tools (a second, misleading end record). Normal mod zips aren't affected. The release's SBOM
+  step and two development tools are updated too. (#485)
 
 ## [1.0.7] - 2026-11-25
 
