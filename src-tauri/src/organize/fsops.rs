@@ -263,7 +263,7 @@ pub(super) fn placement_dirs<'a>(to: &'a Path, anchor: Option<&Path>) -> Vec<&'a
     let mut dirs = Vec::new();
     for dir in to.parent().into_iter().flat_map(Path::ancestors) {
         dirs.push(dir);
-        if anchor.map_or(true, |a| dir == a) {
+        if anchor.is_none_or(|a| dir == a) {
             break;
         }
     }
