@@ -1,7 +1,10 @@
-//! Fill-type budget (#341). FS25 supports at most 255 fill types: `FillTypeManager.addFillType`
+//! Fill-type budget (#341). FS25 supports a fixed number of fill types: `FillTypeManager.addFillType`
 //! refuses any past `2^SEND_NUM_BITS - 1` (`FillTypeManager.lua:316`) and logs
 //! "FillTypeManager.addFillType too many fill types. Only 255 fill types are supported. Ignoring
-//! 'X'." The game keeps loading, so the mod whose fill types were dropped breaks quietly. In the
+//! 'X'." That was 255 up to 1.25.0.0; patch 1.25.1.0 (3 Nov 2026) raised it to 1023 ("Increased
+//! fill type limit from 255 to 1023", #490), so the limit follows the installed game's version
+//! ([`cap_for`], [`game_version`]). The game keeps loading, so the mod whose fill types were
+//! dropped breaks quietly. In the
 //! measured runs the DLCs registered before the mods, so it was the mods that lost (FS25 1.25,
 //! 2026-10-31: the base game and Riverbend Springs 182, every DLC 230, and FS25_SoilFertilizer
 //! lost 10 of its fill types).
@@ -31,8 +34,69 @@ use crate::heighttypes::{
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
-/// The most fill types the game supports.
-pub const CAP: usize = 255;
+/// The most fill types the current game supports (FS25 1.25.1.0 and later, #490). Also the limit
+/// when the installed version can't be read.
+pub const CAP: usize = 1023;
+
+/// The most fill types FS25 supported before 1.25.1.0.
+pub const CAP_BEFORE_1_25_1: usize = 255;
+
+/// The first version with the higher limit.
+const RAISED_IN: [u32; 4] = [1, 25, 1, 0];
+
+/// How much of log.txt to search for the version line (it's in the header, ~line 150).
+const LOG_HEAD_BYTES: u64 = 64 * 1024;
+
+/// A dotted game version ("1.25.1.0") as four numbers; missing parts are 0. `None` when it
+/// isn't one. Pure.
+fn parse_version(s: &str) -> Option<[u32; 4]> {
+    let mut out = [0u32; 4];
+    let mut parts = 0;
+    for part in s.trim().split('.') {
+        if parts == out.len() {
+            return None;
+        }
+        out[parts] = part.trim().parse().ok()?;
+        parts += 1;
+    }
+    (parts >= 2).then_some(out)
+}
+
+/// The fill-type limit for a game version: 255 before 1.25.1.0, 1023 from it. An unknown or
+/// unreadable version gets the current game's limit. Pure.
+pub fn cap_for(version: Option<&str>) -> usize {
+    match version.and_then(parse_version) {
+        Some(v) if v < RAISED_IN => CAP_BEFORE_1_25_1,
+        _ => CAP,
+    }
+}
+
+/// The version in a log.txt header (`  Game-Version: 1.25.1.0`). Pure.
+pub fn log_game_version(log: &str) -> Option<String> {
+    log.lines()
+        .find_map(|l| l.trim().strip_prefix("Game-Version:"))
+        .map(|v| v.trim().to_string())
+        .filter(|v| parse_version(v).is_some())
+}
+
+/// The installed game's version: the install's `VERSION` file (one line, "1.25.1.0"), else the
+/// header of `log` (the last session's log.txt, which can be older than the install).
+pub fn game_version(install_dir: &Path, log: Option<&Path>) -> Option<String> {
+    std::fs::read_to_string(install_dir.join("VERSION"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|v| parse_version(v).is_some())
+        .or_else(|| {
+            use std::io::Read;
+            let mut head = Vec::new();
+            std::fs::File::open(log?)
+                .ok()?
+                .take(LOG_HEAD_BYTES)
+                .read_to_end(&mut head)
+                .ok()?;
+            log_game_version(&String::from_utf8_lossy(&head))
+        })
+}
 
 /// Slots left at or below which we add a note.
 const NEARLY_FULL: usize = 5;
@@ -129,7 +193,7 @@ pub fn is_candidate(member: &str) -> bool {
 }
 
 /// What the game itself brings: the base list, the base crops' additions and the DLCs'.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct GameData {
     /// `UNKNOWN` and the base list.
     pub base: Vec<String>,
@@ -137,6 +201,22 @@ pub struct GameData {
     pub map_extra: Vec<String>,
     /// The installed DLCs' fill types.
     pub dlc: Vec<String>,
+    /// The installed game's version, when Silo could read it.
+    pub version: Option<String>,
+    /// The most fill types that version supports ([`cap_for`]).
+    pub cap: usize,
+}
+
+impl Default for GameData {
+    fn default() -> Self {
+        GameData {
+            base: Vec::new(),
+            map_extra: Vec::new(),
+            dlc: Vec::new(),
+            version: None,
+            cap: CAP,
+        }
+    }
 }
 
 fn owned(list: &[&str]) -> Vec<String> {
@@ -147,6 +227,12 @@ impl GameData {
     /// Read the base list and the crops' fill types from the install and look up the installed
     /// DLCs. `None` when the base list can't be read.
     pub fn load(install_dir: Option<&Path>) -> Option<Self> {
+        let log = crate::fsgame::user_dir().map(|d| d.join("log.txt"));
+        Self::load_with(install_dir, log.as_deref())
+    }
+
+    /// [`load`](Self::load), reading the version from `log` when the install has no `VERSION`.
+    pub fn load_with(install_dir: Option<&Path>, log: Option<&Path>) -> Option<Self> {
         let dir = install_dir?;
         let read = std::fs::read(dir.join("data/maps/maps_fillTypes.xml"))
             .ok()
@@ -154,12 +240,15 @@ impl GameData {
             .filter(|names| !names.is_empty())?;
         let mut base = vec![UNKNOWN.to_string()];
         base.extend(read.into_iter().filter(|n| n != UNKNOWN));
+        let version = game_version(dir, log);
         Some(GameData {
             base,
             map_extra: foliage_names(dir, fill_type_names)
                 .filter(|f| !f.is_empty())
                 .unwrap_or_else(|| owned(BASE_MAP_EXTRA)),
             dlc: dlc_names(DLC_FILL_TYPES, &installed_dlc(dir)),
+            cap: cap_for(version.as_deref()),
+            version,
         })
     }
 
@@ -265,6 +354,10 @@ pub struct Budget {
     pub total: usize,
     /// Mods adding new fill types, most first: (label, tech name, count, all of them declared).
     pub mods: Vec<(String, String, usize, bool)>,
+    /// The most fill types the installed game supports.
+    pub cap: usize,
+    /// The installed game's version, when known.
+    pub version: Option<String>,
 }
 
 /// Count one map's fill types. Mods' map-specific lists (`scoped`) don't count here: [`worst`]
@@ -309,6 +402,8 @@ pub fn evaluate(game: &GameData, map: Option<&MapFills>, mods: &[ModFills]) -> B
         exact_total: exact.len(),
         total: all.len(),
         mods: per_mod,
+        cap: game.cap,
+        version: game.version.clone(),
     }
 }
 
@@ -339,11 +434,11 @@ pub(crate) fn mods_on<'a>(
 /// Critical when the exactly-counted fill types alone run over, warning when the estimates push
 /// it over, info at 5 or fewer left, else nothing. Pure.
 pub fn severity(b: &Budget) -> Option<&'static str> {
-    if b.exact_total > CAP {
+    if b.exact_total > b.cap {
         Some("critical")
-    } else if b.total > CAP {
+    } else if b.total > b.cap {
         Some("warning")
-    } else if CAP - b.total <= NEARLY_FULL {
+    } else if b.cap - b.total <= NEARLY_FULL {
         Some("info")
     } else {
         None
@@ -357,20 +452,27 @@ pub fn explain(b: &Budget) -> String {
         None => "the base game uses".into(),
     };
     let mod_count = b.total - b.base - b.dlc;
+    let cap = b.cap;
+    let game = match &b.version {
+        Some(v) => format!("FS25 {v} supports {cap} material types"),
+        None => format!(
+            "Silo couldn't read your game's version, so it used the current FS25 limit: {cap} material types"
+        ),
+    };
     let mut s = format!(
-        "The game supports {CAP} material types (crops, feed, fertilizers, products and the like). Here {on} {}, your installed DLCs {}, and your active mods {} more: {} in all.",
+        "{game} (crops, feed, fertilizers, products and the like). Here {on} {}, your installed DLCs {}, and your active mods {} more: {} in all.",
         b.base, b.dlc, mod_count, b.total
     );
-    if b.total > CAP {
-        let over = b.total - CAP;
+    if b.total > cap {
+        let over = b.total - cap;
         s.push_str(&format!(
-            " If that's what loads, the game skips every one past {CAP}, about {over}, and what uses them may not work."
+            " If that's what loads, the game skips every one past {cap}, about {over}, and what uses them may not work."
         ));
         if mod_count > 0 {
             s.push_str(" In testing the DLCs registered before mods, so it was mods' materials that went missing.");
         }
     } else {
-        let left = CAP - b.total;
+        let left = cap - b.total;
         s.push_str(&format!(
             " Only {left} {} left before the game starts skipping mods' materials.",
             if left == 1 { "is" } else { "are" }
@@ -401,8 +503,8 @@ pub fn explain(b: &Budget) -> String {
     if !why.is_empty() {
         s.push_str(&format!(" Some counts are estimates: {}.", why.join("; ")));
     }
-    if b.total > CAP {
-        s.push_str(&format!(" Turn off mods until you're at {CAP} or fewer."));
+    if b.total > cap {
+        s.push_str(&format!(" Turn off mods until you're at {cap} or fewer."));
     }
     s
 }
@@ -415,11 +517,14 @@ mod tests {
         (0..n).map(|i| format!("{prefix}{i}")).collect()
     }
 
+    /// A 1.25.0.0 install (255 fill types), the version the measured runs used.
     fn game(base: usize, extra: usize, dlc: usize) -> GameData {
         GameData {
             base: many("BASE", base),
             map_extra: many("MAPX", extra),
             dlc: many("DLC", dlc),
+            version: Some("1.25.0.0".into()),
+            cap: CAP_BEFORE_1_25_1,
         }
     }
 
@@ -639,6 +744,90 @@ mod tests {
             text.contains("Turn off mods until you're at 255 or fewer"),
             "{text}"
         );
+        assert!(
+            text.starts_with("FS25 1.25.0.0 supports 255 material types"),
+            "{text}"
+        );
+    }
+
+    /// #490: FS25 1.25.1.0 raised the limit to 1023. The reporter's set (182 base and map, 13
+    /// DLC, 65 from mods: 260) was a false warning there.
+    #[test]
+    fn the_limit_follows_the_game_version() {
+        assert_eq!(cap_for(Some("1.25.0.0")), 255);
+        assert_eq!(cap_for(Some("1.24.0.0")), 255);
+        assert_eq!(cap_for(Some("1.9")), 255);
+        assert_eq!(cap_for(Some("1.25.1.0")), 1023);
+        assert_eq!(cap_for(Some(" 1.25.1.0\n")), 1023);
+        assert_eq!(cap_for(Some("1.26.0.0")), 1023);
+        assert_eq!(cap_for(Some("2.0")), 1023);
+        // Unknown or unreadable: the current game.
+        assert_eq!(cap_for(None), 1023);
+        assert_eq!(cap_for(Some("dev")), 1023);
+        assert_eq!(cap_for(Some("1.25.1.0.7")), 1023);
+
+        let mods = [m("Pack", many("P", 65))];
+        let mut new = game(178, 4, 13);
+        new.version = Some("1.25.1.0".into());
+        new.cap = cap_for(new.version.as_deref());
+        let b = evaluate(&new, None, &mods);
+        assert_eq!(b.total, 260);
+        assert_eq!(severity(&b), None);
+        // The same set on 1.25.0.0 still runs over.
+        let b = evaluate(&game(178, 4, 13), None, &mods);
+        assert_eq!(severity(&b), Some("warning"));
+        // Nearly full is measured against the version's limit too.
+        let mut near = new.clone();
+        near.base = many("BASE", 1019);
+        near.map_extra.clear();
+        near.dlc.clear();
+        let b = evaluate(&near, None, &[]);
+        assert_eq!(severity(&b), Some("info"));
+        let text = explain(&b);
+        assert!(
+            text.starts_with("FS25 1.25.1.0 supports 1023 material types"),
+            "{text}"
+        );
+        assert!(text.contains("Only 4 are left"), "{text}");
+        // No version: the text says which limit Silo assumed.
+        near.version = None;
+        let text = explain(&evaluate(&near, None, &[]));
+        assert!(
+            text.starts_with(
+                "Silo couldn't read your game's version, so it used the current FS25 limit: 1023 material types"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn version_from_the_install_then_the_log() {
+        assert_eq!(
+            log_game_version("Farming Simulator 25 (Steam)\n  Game-Version: 1.25.1.0\n").as_deref(),
+            Some("1.25.1.0")
+        );
+        assert_eq!(log_game_version("no version here"), None);
+        assert_eq!(log_game_version("  Game-Version: soon"), None);
+
+        let dir = std::env::temp_dir().join(format!("silo_ft_version_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("log.txt");
+        std::fs::write(
+            &log,
+            "GIANTS Engine Runtime\nFarming Simulator 25 (Steam)\n  Game-Version: 1.25.0.0\n",
+        )
+        .unwrap();
+        // No VERSION file: the log's header.
+        assert_eq!(game_version(&dir, Some(&log)).as_deref(), Some("1.25.0.0"));
+        assert_eq!(game_version(&dir, None), None);
+        // The install's VERSION wins over an older log.
+        std::fs::write(dir.join("VERSION"), "1.25.1.0").unwrap();
+        assert_eq!(game_version(&dir, Some(&log)).as_deref(), Some("1.25.1.0"));
+        // An unreadable VERSION falls back to the log.
+        std::fs::write(dir.join("VERSION"), "garbage").unwrap();
+        assert_eq!(game_version(&dir, Some(&log)).as_deref(), Some("1.25.0.0"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -791,6 +980,7 @@ mod tests {
             base: many("BASE", 178),
             map_extra: owned(BASE_MAP_EXTRA),
             dlc: dlc_names(DLC_FILL_TYPES, &stems),
+            ..Default::default()
         };
         let b = evaluate(&g, None, &[]);
         assert_eq!((b.base, b.dlc, b.total), (182, 48, 230));

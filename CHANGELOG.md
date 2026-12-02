@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Diagnose → Conflicts → Material types** now checks against the limit of the FS25 version you
+  have installed. Patch 1.25.1.0 raised that limit from 255 material types to 1023, but Silo kept
+  warning at 255, so a mod set that loads fine on 1.25.1.0 got a false warning. Silo reads the
+  version from the game's install folder, or failing that from the last `log.txt`, and the
+  warning names the version and limit it used. If it can't find a version, it uses the current
+  game's limit, 1023. Thanks to @Anettwax for the report. (#490)
+
 ## [1.0.8] - 2026-11-30
 
 ### Added

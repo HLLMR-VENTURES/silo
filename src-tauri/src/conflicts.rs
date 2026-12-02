@@ -8,7 +8,7 @@
 //!   scripts by full path into that mod's own environment, so names don't collide)
 //! * more than one active map (info only: FS25 loads just the savegame's map)
 //! * more ground-pile (height) types than the map has slots for (#339, see `heighttypes`)
-//! * more fill types than the game's 255 (#341, see `filltypes`)
+//! * more fill types than the installed game supports: 255 before 1.25.1.0, 1023 from it (#341, #490, see `filltypes`)
 //!
 //! Signal refinement: a clash among mods by the **same author** is usually
 //! intentional (shared packs/utilities), so it's down-ranked (critical→warning,
@@ -426,9 +426,9 @@ fn budget_conflicts(parsed: &[Parsed], game: GameLists) -> Vec<Conflict> {
     let budget = heighttypes::worst_of(scenarios.map(|i| {
         let map_fill = i.map(|i| &map_fills[i]);
         let fills_here = filltypes::mods_on(map_fill, &mod_fills);
-        let overflow = game.fills.is_some_and(|fg| {
-            filltypes::evaluate(fg, map_fill, &fills_here).total > filltypes::CAP
-        });
+        let overflow = game
+            .fills
+            .is_some_and(|fg| filltypes::evaluate(fg, map_fill, &fills_here).total > fg.cap);
         let mut known = game
             .fills
             .map(|fg| fg.known_exact(if overflow { &[] } else { &fills_here }))
@@ -892,6 +892,8 @@ mod tests {
         };
         let fill_base = filltypes::GameData {
             base: (0..178).map(|n| format!("BASE{n}")).collect(),
+            // A 1.25.0.0 install: the 255 limit these overflows are measured against (#490).
+            cap: filltypes::CAP_BEFORE_1_25_1,
             ..Default::default()
         };
         let found = detect_with(
@@ -1039,6 +1041,8 @@ mod tests {
         };
         let fill_base = filltypes::GameData {
             base: (0..178).map(|n| format!("BASE{n}")).collect(),
+            // A 1.25.0.0 install: the 255 limit these overflows are measured against (#490).
+            cap: filltypes::CAP_BEFORE_1_25_1,
             ..Default::default()
         };
         let found = detect_with(
@@ -1137,6 +1141,8 @@ mod tests {
         };
         let fill_base = filltypes::GameData {
             base: (0..178).map(|n| format!("BASE{n}")).collect(),
+            // A 1.25.0.0 install: the 255 limit these overflows are measured against (#490).
+            cap: filltypes::CAP_BEFORE_1_25_1,
             ..Default::default()
         };
         let game = GameLists {
