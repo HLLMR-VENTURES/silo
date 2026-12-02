@@ -6,6 +6,34 @@ gap between the RC protocol and visible proof it ran.
 
 ---
 
+## v1.0.9 — 2026-12-02 (Material types limit follows the game version)
+
+Validated by hand (not an HLLMRD run). No database change. Published 2026-12-02 15:54:46Z on the owner's instruction ("Publish it").
+
+### Artifact identity
+| Field | Value |
+|---|---|
+| Version | 1.0.9 |
+| Source | Tag `v1.0.9` (annotated, pushed by the owner as HLLMR) on `0de9ad9`, the merge of the release PR #492, which follows the fix #491; main's CI green on it |
+| Release run | [46914706814](https://github.com/HLLMR-VENTURES/silo/actions/runs/46914706814): guard passed, owner approved the `release` environment, all 4 builds + sbom + checksums green on the first attempt |
+| Release | draft id 466522071, prerelease=false, published as Latest; `/releases/latest` → v1.0.9 |
+| Assets | 19 (as 1.0.8) |
+| Installers | `SHA256SUMS.txt` SHA-256 `a3d934bb3d1d4769d22d4ff2f19c9da4aaa76a39c7a0f724dd3657f14d8cfc9b`; `Silo_1.0.9_x64-setup.exe` SHA-256 `4b2805be352dd24966cfcc45c91e1e88eed14898a60c16d2ab0a405cdd92f910`; `latest.json` SHA-256 `b1a7994e44f34a225ea6e21aaf63ff8849aeccb1c033e076b99331550bfdc1d5` |
+
+### Checks
+| Check | Result |
+|---|---|
+| macOS signing and notarization | both mac legs green; the run's verify step found `source=Notarized Developer ID` on both |
+| Windows Authenticode | `Get-AuthenticodeSignature` on the setup `.exe` and the `.msi`: Valid, `CN=David Hellmer, O=David Hellmer, L=Grand Prairie, S=tx, C=US`, Microsoft timestamp |
+| Updater manifest | `latest.json` version 1.0.9; 11/11 platform entries. Every entry's minisign signature (file and global) verified against the `pubkey` in `tauri.conf.json`. After publish, both `HLLMR-VENTURES/silo` and the old `HLLMR/silo` `releases/latest/download/latest.json` serve 1.0.9 with 11 platforms |
+| Checksums | `sha256sum -c SHA256SUMS.txt`: all 18 lines OK |
+| Provenance | `gh attestation verify --repo HLLMR-VENTURES/silo --format json` on the setup `.exe`: 2 attestations, source `refs/tags/v1.0.9` at `0de9ad9cee003d61b8706aac6a3ce491099480b8` |
+| Upgrade over 1.0.8 | silent per-user install (`/S`, exit 0) over 1.0.8 on the owner's PC; uninstall entry and `silo.exe` report 1.0.9; launched to "All good" (checked over DevTools), log "Silo 1.0.9 starting on windows", then stopped with `Stop-Process`; `mods/` size+mtime baseline (762 entries): 0 differences; `gameSettings.xml` and `game.xml` hashes unchanged; `silo://` handler registry export identical; DB `integrity_check` ok before and after, `user_version` 6 (unchanged), every table's row count unchanged. DB copy kept outside the repo before installing |
+| Tests and CI | #491: 1085 Rust tests (two new: the version-to-limit rule including the #490 reporter's set of 260, and reading the version from `VERSION` then `log.txt`); fmt and clippy clean; green CI on Windows, macOS and Linux for #491, #492 and main |
+| Not done | no RC build test before tagging and no Codex review of #491 (owner asked for a fast fix); clean install; in-app update 1.0.8 → 1.0.9 not yet observed; the Material types warning on a real 1.25.1.0 mod set over 255 (none on the owner's PC; covered by unit tests); macOS (#417). From 1.0.8's list, DVD detection is now confirmed on a real DVD install by @LAWI-Game (#316) |
+
+---
+
 ## v1.0.8 — 2026-11-30 (Linux profile launch, DVD detection, file dates, possibly-same mods, name rule)
 
 Validated by hand (not an HLLMRD run). No database change. Published 2026-11-30 22:54:49Z on the owner's instruction ("Publish it").
