@@ -72,6 +72,33 @@ describe("LibraryToolbar", () => {
     expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, hidden: true, tag: "harvest" });
   });
 
+  it("offers Source only when some mod has one, and reports the choice", async () => {
+    const { user, onchange } = setup(
+      { ...NO_FILTERS },
+      { sources: [{ value: "modhub", label: "ModHub (2)" }, { value: "none", label: "Not specified (8)" }] },
+    );
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const pick = await screen.findByRole("combobox", { name: "Source" });
+    expect(screen.queryByRole("combobox", { name: "Tag" })).toBeNull();
+    await user.selectOptions(pick, "ModHub (2)");
+    expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, source: "modhub" });
+  });
+
+  it("clears the Source filter with Any source, and leaves the picker out with no sources", async () => {
+    const { user, onchange } = setup(
+      { ...NO_FILTERS, source: "none" },
+      { sources: [{ value: "none", label: "Not specified (8)" }] },
+    );
+    await user.click(screen.getByRole("button", { name: "Filters (1)" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Source" }), "Any source");
+    expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, source: null });
+    document.body.innerHTML = "";
+    const again = setup();
+    await again.user.click(screen.getByRole("button", { name: "Filters" }));
+    await screen.findByRole("dialog", { name: "Filters" });
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
+  });
+
   it("keeps a checkbox showing what's in effect when App doesn't switch it on", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Filters" }));

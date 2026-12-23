@@ -219,7 +219,7 @@
         {#if which === "librarySelecting"}
           <BulkBar count={2} shownCount={mods.length} onturnon={noop} onpark={noop} onfavorite={noop} onhide={noop} onmodsets={noop} onselectall={noop} onclear={noop} />
         {:else}
-          <LibraryToolbar filters={{ ...NO_FILTERS }} onchange={noop} onneedsupdate={noop} tags={["harvest"]} counts={{ attention: 2 }} shownCount={mods.length} libView={which === "libraryCards" ? "cards" : "list"} />
+          <LibraryToolbar filters={{ ...NO_FILTERS }} onchange={noop} onneedsupdate={noop} tags={["harvest"]} sources={[{ value: "modhub", label: "ModHub (2)" }]} counts={{ attention: 2 }} shownCount={mods.length} libView={which === "libraryCards" ? "cards" : "list"} />
         {/if}
         <ActiveFilters chips={filterChips({ ...NO_FILTERS, favorites: true }, "Tools")} onremove={noop} onclear={noop} />
       {/snippet}

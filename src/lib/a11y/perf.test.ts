@@ -38,6 +38,7 @@ const ctx: FilterContext = {
   conflicted: (m) => m.techName.endsWith("7"),
   hasUpdate: (t) => t.endsWith("3"),
   tags: () => [],
+  origin: () => "none",
 };
 
 /** Median wall time of `fn` over `runs` runs, after one warm-up. */

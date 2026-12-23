@@ -119,7 +119,7 @@
     UpdateRow,
     SourceRow,
   } from "./lib/types";
-  import { checkYourselfList, type CheckYourselfRow } from "./lib/sources";
+  import { checkYourselfList, modOrigin, originChoices, type CheckYourselfRow } from "./lib/sources";
   import {
     availableRows,
     droppedKey,
@@ -2587,6 +2587,7 @@
     conflicted: (m) => conflictedSet.has(m.techName),
     hasUpdate: (t) => updatesSet.has(t),
     tags: (t) => tagsOf(t),
+    origin: (t) => modOrigin(sourceMap[t]?.url, repoMap[t] != null),
     verdict: (m) => getVerdict(m as ModEntry)?.status,
   };
   /** The filters in effect as chips (the category too), for ActiveFilters. */
@@ -2631,6 +2632,16 @@
       });
       return n + (hit ? 1 : 0);
     }, 0),
+  );
+
+  /** The Source picker's choices, with counts (hidden mods aside, like Needs attention). */
+  const libSources = $derived(
+    originChoices(
+      effectiveMods
+        .filter((m) => libFilters.hidden || !cur(m.techName).hidden)
+        .map((m) => filterCtx.origin(m.techName)),
+      libFilters.source,
+    ),
   );
 
   let sortBy = $state<SortKey>("added");
@@ -4523,6 +4534,7 @@
               onneedsupdate={(on) => toggleNeedsUpdate(on)}
               {updateChecking}
               tags={allTags}
+              sources={libSources}
               counts={{
                 attention: attentionCount,
                 conflicted: conflictedSet.size,

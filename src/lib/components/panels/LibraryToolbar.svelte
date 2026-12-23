@@ -1,7 +1,7 @@
 <script lang="ts">
   // The toolbar above the Library list: the All / Active / Parked segment, the Favorites and
   // Needs attention chips, the Filters popover (Hidden, Flagged, In conflict, Has settings, Needs
-  // update, Maps, Script mods, uniqueType, a tag), the shown count and the list / cards toggle.
+  // update, Maps, Script mods, uniqueType, a tag, a source), the shown count and the list / cards toggle.
   // Category and sort live in the shared FilterBar above it; the chips of the filters in effect
   // render under it (ActiveFilters). Presentation only: App owns the filters.
   //   <LibraryToolbar {filters} onchange={(f) => (libFilters = f)} onneedsupdate={toggleNeedsUpdate}
@@ -14,6 +14,7 @@
   import Select from "../../ui/Select.svelte";
   import { tooltip } from "../../ui/tooltip";
   import type { ChoiceOption } from "../../ui/types";
+  import type { OriginFilter } from "../../sources";
   import {
     POPOVER_FLAGS,
     popoverCount,
@@ -31,6 +32,8 @@
     updateChecking?: boolean;
     /** Every tag in the library; the popover offers a tag only when there are some. */
     tags?: string[];
+    /** The Source picker's choices (originChoices); the popover offers it only when there are some. */
+    sources?: { value: OriginFilter; label: string }[];
     /** Counts shown next to a filter, when known. */
     counts?: Partial<Record<FilterFlag, number>>;
     shownCount: number;
@@ -44,6 +47,7 @@
     onneedsupdate,
     updateChecking = false,
     tags = [],
+    sources = [],
     counts = {},
     shownCount,
     libView = $bindable(),
@@ -63,6 +67,8 @@
     { value: "", label: "Any tag" },
     ...tags.map((t) => ({ value: t, label: t })),
   ]);
+
+  const sourceOptions = $derived<ChoiceOption[]>([{ value: "", label: "Any source" }, ...sources]);
 
   function set<K extends keyof LibraryFilters>(key: K, value: LibraryFilters[K]) {
     onchange({ ...filters, [key]: value });
@@ -202,13 +208,24 @@
       </label>
     {/each}
     {#if tags.length > 0}
-      <label class="tag">
+      <label class="pick">
         <span>Tag</span>
         <Select
           size="sm"
           options={tagOptions}
           value={filters.tag ?? ""}
           onchange={(e) => set("tag", e.currentTarget.value || null)}
+        />
+      </label>
+    {/if}
+    {#if sources.length > 0}
+      <label class="pick">
+        <span>Source</span>
+        <Select
+          size="sm"
+          options={sourceOptions}
+          value={filters.source ?? ""}
+          onchange={(e) => set("source", (e.currentTarget.value || null) as OriginFilter | null)}
         />
       </label>
     {/if}
@@ -280,11 +297,14 @@
     opacity: 0.55;
     cursor: not-allowed;
   }
-  .tag {
+  .pick {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
     margin-top: var(--sp-2);
+  }
+  .pick > span {
+    min-width: 3.25rem;
   }
   .count {
     font-size: var(--fs-xs);

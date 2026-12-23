@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Library → Filters → Source** shows only the mods from ModHub, GitHub, one site you've saved
+  (such as kingmods.com), all other sites together, or the ones with no source set. It goes by
+  the page saved under **Where you got it**, or by the linked GitHub repo when no page is saved.
+  Suggested by lechuza007 on Discord.
+
 ## [1.0.9] - 2026-12-02
 
 ### Fixed
