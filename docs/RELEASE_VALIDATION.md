@@ -6,6 +6,36 @@ gap between the RC protocol and visible proof it ran.
 
 ---
 
+## v1.0.10 — 2026-12-23 (Source filter, serde_json advisories, Tauri 2.13.1)
+
+Validated by hand (not an HLLMRD run). No database change. Published 2026-12-23 14:26:39Z on the owner's instruction ("Publish it").
+
+### Artifact identity
+| Field | Value |
+|---|---|
+| Version | 1.0.10 |
+| Source | Tag `v1.0.10` (annotated, pushed by the owner as HLLMR) on `a00ce0e`, the merge of the release PR #500, which follows the Source filter #499 and the dependency updates; main's CI green on it |
+| Release run | [51227917051](https://github.com/HLLMR-VENTURES/silo/actions/runs/51227917051): guard passed, owner approved the `release` environment, all 4 builds + sbom + checksums green on the first attempt |
+| Release | draft id 493914700, prerelease=false, published as Latest; `/releases/latest` → v1.0.10 |
+| Assets | 19 (as 1.0.9) |
+| Installers | `SHA256SUMS.txt` SHA-256 `d58a3dde8111942c8aa33d981e37d6da29e2eb099ccabb5ea98b3fa7121d6231`; `Silo_1.0.10_x64-setup.exe` SHA-256 `1a8eb1be13b635a6e449f474e48768488682cd8f7a0a66a1fbfff51553f240ca`; `latest.json` SHA-256 `a0956cd5068b77b15b066856b735361b70f83dc22db89a552869438ccb3fe39a` |
+
+### Checks
+| Check | Result |
+|---|---|
+| macOS signing and notarization | both mac legs green; the run's verify step found `source=Notarized Developer ID` and a stapled ticket on both |
+| Windows Authenticode | `Get-AuthenticodeSignature` on the setup `.exe`, the `.msi` and the installed `silo.exe`: Valid; the setup `.exe` is signed `CN=David Hellmer, O=David Hellmer, L=Grand Prairie, S=tx, C=US` with a Microsoft timestamp |
+| Updater manifest | `latest.json` version 1.0.10; 11/11 platform entries. Every entry's minisign signature (file and global) verified against the `pubkey` in `tauri.conf.json`. After publish, both `HLLMR-VENTURES/silo` and the old `HLLMR/silo` `releases/latest/download/latest.json` serve the validated file (same SHA-256), and the public setup `.exe` matches its SHA-256 |
+| Checksums | `sha256sum -c SHA256SUMS.txt`: all 18 lines OK |
+| Provenance | `gh attestation verify --repo HLLMR-VENTURES/silo --format json` on the setup `.exe`: 2 attestations, source `refs/tags/v1.0.10` at `a00ce0e453333d9827f27b4e9d64776eb96cbcdd` |
+| Upgrade over 1.0.9 | silent per-user install (`/S`, exit 0) over 1.0.9 on the owner's PC; uninstall entry and `silo.exe` report 1.0.10; launched to "All good" (checked over DevTools), log "Silo 1.0.10 starting on windows" with no warnings or errors, then stopped with `Stop-Process`; `mods/` size+mtime baseline (762 entries): 0 differences; `gameSettings.xml` and `game.xml` hashes unchanged; `silo://` handler registry export identical; DB `integrity_check` ok before and after, `user_version` 6 (unchanged), every table's row count unchanged. DB copy kept outside the repo before installing |
+| Tests and CI | 1085 Rust tests and 1344 frontend tests passed locally on the release branch, plus the live HTTPS test (`SILO_NET_TESTS`); fmt, clippy and `cargo audit` clean (allowed warnings only); green CI on Windows, macOS and Linux for #500 and main |
+| RC test (before tagging) | a local release build of the release branch (same tree as `a00ce0e`) with its own identifier and app data: version 1.0.10; catalog and GitHub connect; 739 mods listed; the owner's mods folder (762 entries) showed 0 differences; both Windows installers built. The updater, checked because `ureq` 3.6 brings a second TLS provider: a build reporting 1.0.8 found the published 1.0.9, downloaded all 10,674,176 bytes and its signature check passed; not installed |
+| Source filter | debug build on a 693-mod demo library: ModHub, GitHub, Other sites, two saved sites and Not specified each listed the right mods; the filter chip and its removal worked |
+| Not done | clean install; in-app update 1.0.9 → 1.0.10 (install and restart) not yet observed; macOS (#417) and Linux builds not run on a real machine |
+
+---
+
 ## v1.0.9 — 2026-12-02 (Material types limit follows the game version)
 
 Validated by hand (not an HLLMRD run). No database change. Published 2026-12-02 15:54:46Z on the owner's instruction ("Publish it").
