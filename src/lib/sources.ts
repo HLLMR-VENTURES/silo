@@ -27,6 +27,67 @@ export function sourceHost(url: string): string {
 }
 
 /**
+ * Where a mod came from, for the Library's Source filter: "modhub", "github", "site:<host>" for
+ * any other saved page, or "none". The saved page decides; a mod with no page but a linked
+ * GitHub repo counts as GitHub.
+ */
+export type ModOrigin = "modhub" | "github" | "none" | `site:${string}`;
+/** The Source filter's choices: one origin, or "other" for every site but ModHub and GitHub. */
+export type OriginFilter = ModOrigin | "other";
+
+/**
+ * Where a mod came from (see ModOrigin).
+ * @param url its saved source page, if any
+ * @param hasRepo whether it has a linked GitHub repo
+ */
+export function modOrigin(url: string | null | undefined, hasRepo: boolean): ModOrigin {
+  if (!url) return hasRepo ? "github" : "none";
+  const host = sourceHost(url).toLowerCase();
+  if (host === "farming-simulator.com") return "modhub";
+  if (host === "github.com") return "github";
+  return `site:${host}`;
+}
+
+/** Whether a mod's origin passes the Source filter. */
+export function originMatches(origin: ModOrigin, filter: OriginFilter): boolean {
+  return filter === "other" ? origin.startsWith("site:") : origin === filter;
+}
+
+/** What a Source choice is called: "ModHub", "GitHub", "Other sites", "Not specified" or the site. */
+export function originLabel(filter: OriginFilter): string {
+  if (filter === "modhub") return "ModHub";
+  if (filter === "github") return "GitHub";
+  if (filter === "other") return "Other sites";
+  if (filter === "none") return "Not specified";
+  return filter.slice("site:".length);
+}
+
+/**
+ * The Source picker's choices with their mod counts: ModHub, GitHub, all other sites together
+ * (when there are at least two), each site A to Z, then Not specified. Only those some mod has,
+ * plus the one in effect so it can be seen. Empty when no mod has a source.
+ * @param origins every listed mod's origin
+ * @param current the Source filter in effect
+ */
+export function originChoices(
+  origins: readonly ModOrigin[],
+  current: OriginFilter | null = null,
+): { value: OriginFilter; label: string }[] {
+  const counts = new Map<OriginFilter, number>();
+  for (const o of origins) counts.set(o, (counts.get(o) ?? 0) + 1);
+  const known = origins.length - (counts.get("none") ?? 0);
+  if (known === 0 && !current) return [];
+  const sites = [...counts.keys()].filter((o) => o.startsWith("site:"));
+  if (current?.startsWith("site:") && !counts.has(current)) sites.push(current);
+  sites.sort((a, b) => a.localeCompare(b));
+  counts.set("other", origins.filter((o) => o.startsWith("site:")).length);
+  const order: OriginFilter[] = ["modhub", "github", "other", ...sites, "none"];
+  return order
+    .filter((v) => v === current || (v === "other" ? sites.length > 1 : (counts.get(v) ?? 0) > 0))
+    .map((v) => ({ value: v, label: `${originLabel(v)} (${counts.get(v) ?? 0})` }));
+}
+
+/**
  * A unix-seconds date as the user's local short date, e.g. "Oct 17, 2026".
  * @param secs unix seconds
  */

@@ -59,6 +59,8 @@ function ctx(over: Partial<FilterContext> = {}): FilterContext {
     conflicted: (m) => m.techName === "D_unique",
     hasUpdate: (t) => t === "B_script",
     tags: (t) => (t === "A_map" ? ["harvest"] : []),
+    origin: (t) =>
+      t === "A_map" ? "modhub" : t === "B_script" ? "github" : t === "C_broken" ? "site:kingmods.com" : "none",
     ...over,
   };
 }
@@ -104,6 +106,12 @@ describe("filterMods", () => {
     expect(run({ scripts: true })).toEqual(["B_script"]);
     expect(run({ unique: true })).toEqual(["D_unique"]);
     expect(run({ tag: "harvest" })).toEqual(["A_map"]);
+    expect(run({ source: "modhub" })).toEqual(["A_map"]);
+    expect(run({ source: "github" })).toEqual(["B_script"]);
+    expect(run({ source: "other" })).toEqual(["C_broken"]);
+    expect(run({ source: "site:kingmods.com" })).toEqual(["C_broken"]);
+    expect(run({ source: "site:example.com" })).toEqual([]);
+    expect(run({ source: "none" })).toEqual(["D_unique", "F_plain"]);
     // Filters combine (all must match).
     expect(run({ maps: true, scripts: true })).toEqual([]);
   });
@@ -116,12 +124,13 @@ describe("filterMods", () => {
 
 describe("filter chips", () => {
   it("lists the filters in effect, category last", () => {
-    const f = { ...NO_FILTERS, status: "parked" as const, favorites: true, maps: true, tag: "harvest" };
+    const f = { ...NO_FILTERS, status: "parked" as const, favorites: true, maps: true, tag: "harvest", source: "none" as const };
     expect(filterChips(f, "Tractors", "Large")).toEqual([
       { id: "status", label: "Parked" },
       { id: "favorites", label: "Favorites" },
       { id: "maps", label: "Maps" },
       { id: "tag", label: "Tag: harvest" },
+      { id: "source", label: "Source: Not specified" },
       { id: "category", label: "Category: Tractors · Large" },
     ]);
     expect(filterChips(NO_FILTERS)).toEqual([]);
@@ -129,16 +138,18 @@ describe("filter chips", () => {
   });
 
   it("removes one chip's filter", () => {
-    const f = { ...NO_FILTERS, status: "active" as const, maps: true, tag: "harvest" };
+    const f = { ...NO_FILTERS, status: "active" as const, maps: true, tag: "harvest", source: "github" as const };
     expect(withoutFilter(f, "maps")).toEqual({ ...f, maps: false });
     expect(withoutFilter(f, "status")).toEqual({ ...f, status: "all" });
     expect(withoutFilter(f, "tag")).toEqual({ ...f, tag: null });
+    expect(withoutFilter(f, "source")).toEqual({ ...f, source: null });
     expect(withoutFilter(f, "category")).toBe(f);
   });
 
   it("counts the popover's filters for the Filters button", () => {
     expect(popoverCount({ ...NO_FILTERS, favorites: true })).toBe(0);
     expect(popoverCount({ ...NO_FILTERS, hidden: true, maps: true, tag: "x" })).toBe(3);
+    expect(popoverCount({ ...NO_FILTERS, source: "modhub" })).toBe(1);
   });
 });
 

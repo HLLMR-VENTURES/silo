@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkYourselfList, sourceHost } from "./sources";
+import { checkYourselfList, modOrigin, originChoices, originMatches, sourceHost } from "./sources";
 import type { SourceRow, UpdateRow } from "./types";
 
 const mod = (techName: string, title?: string) => ({ techName, title: title ?? null });
@@ -22,6 +22,55 @@ describe("sourceHost", () => {
   });
   it("falls back to the text when it is not an address", () => {
     expect(sourceHost("junk")).toBe("junk");
+  });
+});
+
+describe("modOrigin", () => {
+  it("sorts a saved page into ModHub, GitHub or its own site", () => {
+    expect(modOrigin("https://www.farming-simulator.com/mod.php?mod_id=1", false)).toBe("modhub");
+    expect(modOrigin("https://github.com/a/b/releases", false)).toBe("github");
+    expect(modOrigin("https://www.kingmods.com/en/fs25/a", false)).toBe("site:kingmods.com");
+    expect(modOrigin("https://creator.itch.io/mod", false)).toBe("site:creator.itch.io");
+    // Only the real sites count, not look-alikes.
+    expect(modOrigin("https://github.com.example.org/a/b", false)).toBe("site:github.com.example.org");
+  });
+  it("counts a linked repo as GitHub only when no page is saved", () => {
+    expect(modOrigin(null, true)).toBe("github");
+    expect(modOrigin("https://kingmods.com/a", true)).toBe("site:kingmods.com");
+    expect(modOrigin(undefined, false)).toBe("none");
+  });
+});
+
+describe("originMatches", () => {
+  it("takes every site but ModHub and GitHub as Other", () => {
+    expect(originMatches("site:kingmods.com", "other")).toBe(true);
+    for (const o of ["modhub", "github", "none"] as const) expect(originMatches(o, "other")).toBe(false);
+  });
+});
+
+describe("originChoices", () => {
+  it("lists what the library has, with counts, Not specified last", () => {
+    const list = originChoices(["none", "site:kingmods.com", "github", "modhub", "none", "site:a.itch.io", "modhub"]);
+    expect(list.map((c) => c.label)).toEqual([
+      "ModHub (2)",
+      "GitHub (1)",
+      "Other sites (2)",
+      "a.itch.io (1)",
+      "kingmods.com (1)",
+      "Not specified (2)",
+    ]);
+  });
+  it("leaves out Other sites when there is only one", () => {
+    expect(originChoices(["site:kingmods.com", "none"]).map((c) => c.value)).toEqual(["site:kingmods.com", "none"]);
+  });
+  it("is empty when no mod has a source", () => {
+    expect(originChoices(["none", "none"])).toEqual([]);
+  });
+  it("keeps the choice in effect after its last mod is gone", () => {
+    expect(originChoices(["none"], "site:kingmods.com")).toEqual([
+      { value: "site:kingmods.com", label: "kingmods.com (0)" },
+      { value: "none", label: "Not specified (1)" },
+    ]);
   });
 });
 

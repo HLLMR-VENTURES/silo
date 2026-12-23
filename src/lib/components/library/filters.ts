@@ -1,11 +1,12 @@
 // The Library's filters: the All / Active / Parked segment, the Favorites and Needs attention
 // chips, and the Filters popover's checkboxes (Hidden, Flagged, In conflict, Has settings, Needs
-// update, Maps, Script mods, uniqueType, a tag). Pure, so the predicates unit-test without the app.
+// update, Maps, Script mods, uniqueType, a tag, a source). Pure, so the predicates unit-test without the app.
 // Category and search stay with App (FilterBar and the header own them).
 //   filterMods(mods, { ...NO_FILTERS, status: "parked", maps: true }, ctx) -> parked maps
 //   filterChips(filters) -> [{ id: "status", label: "Parked" }, { id: "maps", label: "Maps" }]
 // The predicates are the old toggle row's and "show only" facets', moved here unchanged.
 import type { ModEntry, VerifyStatus } from "../../types";
+import { originLabel, originMatches, type ModOrigin, type OriginFilter } from "../../sources";
 import { rowBadges } from "./rowBadges";
 
 /** The segmented control: every mod, the active set, or the parked ones. */
@@ -29,10 +30,12 @@ export interface LibraryFilters {
   unique: boolean;
   /** One tag, or null. */
   tag: string | null;
+  /** Where the mod came from (its saved page or linked repo), or null for any. */
+  source: OriginFilter | null;
 }
 
-/** A boolean filter (everything but the segment and the tag). */
-export type FilterFlag = Exclude<keyof LibraryFilters, "status" | "tag">;
+/** A boolean filter (everything but the segment, the tag and the source). */
+export type FilterFlag = Exclude<keyof LibraryFilters, "status" | "tag" | "source">;
 
 /** The Filters popover's checkboxes, in display order. */
 export const POPOVER_FLAGS: readonly { id: FilterFlag; label: string }[] = [
@@ -73,6 +76,7 @@ export const NO_FILTERS: Readonly<LibraryFilters> = Object.freeze({
   scripts: false,
   unique: false,
   tag: null,
+  source: null,
 });
 
 /** What the filters need beyond a mod's scan entry. */
@@ -84,6 +88,7 @@ export interface FilterContext {
   conflicted: (mod: FilterMod) => boolean;
   hasUpdate: (techName: string) => boolean;
   tags: (techName: string) => string[];
+  origin: (techName: string) => ModOrigin;
   /** The integrity verdict, once the mod was checked. */
   verdict?: (mod: FilterMod) => VerifyStatus | null | undefined;
 }
@@ -135,6 +140,7 @@ export function filterMods<M extends FilterMod>(list: readonly M[], f: LibraryFi
     if (f.scripts && !(m.scriptCount > 0)) return false;
     if (f.unique && m.uniqueType == null) return false;
     if (f.tag && !ctx.tags(m.techName).includes(f.tag)) return false;
+    if (f.source && !originMatches(ctx.origin(m.techName), f.source)) return false;
     if (
       f.attention &&
       !needsAttention(m, {
@@ -151,13 +157,13 @@ export function filterMods<M extends FilterMod>(list: readonly M[], f: LibraryFi
 
 /** One active filter as a removable chip. */
 export interface FilterChip {
-  /** "status", "tag", "category" or a FilterFlag. */
+  /** "status", "tag", "source", "category" or a FilterFlag. */
   id: string;
   label: string;
 }
 
 /**
- * The filters in effect, as chips, in toolbar order (segment, chips, popover, tag, category).
+ * The filters in effect, as chips, in toolbar order (segment, chips, popover, tag, source, category).
  * @param f the filters
  * @param category the FilterBar's category ("" for none) and subcategory
  */
@@ -168,6 +174,7 @@ export function filterChips(f: LibraryFilters, category = "", subcategory = ""):
     if (f[id]) out.push({ id, label: FLAG_LABEL[id] });
   }
   if (f.tag) out.push({ id: "tag", label: `Tag: ${f.tag}` });
+  if (f.source) out.push({ id: "source", label: `Source: ${originLabel(f.source)}` });
   if (category) out.push({ id: "category", label: `Category: ${category}${subcategory ? ` · ${subcategory}` : ""}` });
   return out;
 }
@@ -180,13 +187,14 @@ export function filterChips(f: LibraryFilters, category = "", subcategory = ""):
 export function withoutFilter(f: LibraryFilters, id: string): LibraryFilters {
   if (id === "status") return { ...f, status: "all" };
   if (id === "tag") return { ...f, tag: null };
+  if (id === "source") return { ...f, source: null };
   if (id in f && id !== "category") return { ...f, [id]: false };
   return f;
 }
 
 /** How many of the popover's filters are on (the Filters button's count). */
 export function popoverCount(f: LibraryFilters): number {
-  return POPOVER_FLAGS.filter((p) => f[p.id]).length + (f.tag ? 1 : 0);
+  return POPOVER_FLAGS.filter((p) => f[p.id]).length + (f.tag ? 1 : 0) + (f.source ? 1 : 0);
 }
 
 /** True when nothing narrows the list (category and search aside). */
