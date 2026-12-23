@@ -117,9 +117,10 @@ pub fn parse_list_checked(xml: &[u8]) -> Option<(Vec<String>, Option<u32>)> {
     .map(|(names, channels)| (names, channels.and_then(|v| v.trim().parse().ok())))
 }
 
-/// The most distinct names Silo reads from one list. The game's own limits are 255 fill types
-/// and 63 height types, and the biggest real lists hold a few hundred, so a list past this is
-/// junk (a 32 MiB member of tiny entries compresses to almost nothing) and counts as unreadable.
+/// The most distinct names Silo reads from one list. The game's own limits are 1023 fill types
+/// (255 before 1.25.1.0) and 63 height types, and the biggest real lists hold a few hundred, so a
+/// list past this is junk (a 32 MiB member of tiny entries compresses to almost nothing) and
+/// counts as unreadable.
 pub const MAX_LIST_NAMES: usize = 10_000;
 
 /// The longest name Silo reads (real ones are a few dozen bytes); a list with a longer one counts

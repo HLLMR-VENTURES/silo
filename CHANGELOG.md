@@ -7,12 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-22
+
 ### Added
 
 - **Library → Filters → Source** shows only the mods from ModHub, GitHub, one site you've saved
   (such as kingmods.com), all other sites together, or the ones with no source set. It goes by
   the page saved under **Where you got it**, or by the linked GitHub repo when no page is saved.
   Suggested by lechuza007 on Discord.
+
+### Changed
+
+- Silo is now built on Tauri 2.13.1 (was 2.12.7), and its other libraries are up to date.
+
+### Security
+
+- `serde_json`, the library Silo reads JSON with, is updated to 1.0.157 for three advisories:
+  [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649),
+  [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) and
+  [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659). With RUSTSEC-2026-0650, a
+  specially made reply from GitHub or Silo's own catalog server could have crashed Silo; mod files
+  and shared mod sets couldn't. Silo's own code doesn't use what the other two are about.
 
 ## [1.0.9] - 2026-12-02
 
@@ -1502,7 +1517,8 @@ First public beta.
   game-install discovery. Automatic mods-folder detection covers Windows and macOS;
   on Linux (Proton) the mods folder is set manually for now.
 
-[Unreleased]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.9...HEAD
+[Unreleased]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.10...HEAD
+[1.0.10]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.6...v1.0.7
