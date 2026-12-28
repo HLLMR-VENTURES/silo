@@ -26,6 +26,8 @@
     onShare: (name: string, mods: string[]) => void;
     onSaveCurrent: () => void;
     onOpenShared: () => void;
+    /** Create a set with no mods. Left out, the button isn't shown. */
+    onNewEmpty?: () => void;
     /** Below the table (your shared links). */
     after?: Snippet;
     /** Open the Combine sets checklist. Left out, the button isn't shown. */
@@ -47,6 +49,7 @@
     onShare,
     onSaveCurrent,
     onOpenShared,
+    onNewEmpty,
     after,
     onCombine,
     combined = null,
@@ -86,7 +89,7 @@
     const held = combinedIds.includes(set.id);
     return [
       { id: "update", label: "Update from current mods", icon: "rescan", disabled: lock || held || active.size === 0 },
-      { id: "share", label: "Share…", icon: "share" },
+      { id: "share", label: "Share…", icon: "share", disabled: set.mods.length === 0 },
       { id: "delete", label: "Delete", icon: "close", danger: true, disabled: lock, separatorBefore: true },
     ];
   }
@@ -106,6 +109,11 @@
       title={lockReason || (active.size === 0 ? "Turn on some mods first" : undefined)}
       onclick={onSaveCurrent}>Save current mods as a set</Button
     >
+    {#if onNewEmpty}
+      <Button icon="modSets" disabled={!!lockReason} title={lockReason || undefined} onclick={onNewEmpty}
+        >New empty set</Button
+      >
+    {/if}
     {#if onCombine}
       {@const none = !sets.some((s) => s.kind === "user")}
       <Button icon="modSets" disabled={none} title={none ? "Save a set first" : undefined} onclick={onCombine}
@@ -161,7 +169,7 @@
     <EmptyState
       icon="modSets"
       title="No mod sets yet"
-      body="Turn on the mods you want, then save them as a set. Switching between sets later shows what changes and can be undone."
+      body="Turn on the mods you want, then save them as a set. Or create an empty set and add mods to it from the Library. Switching between sets later shows what changes and can be undone."
       level={3}
     />
   {:else}
@@ -178,6 +186,8 @@
       <tbody>
         {#each rows as { set, cmp, missing } (set.id)}
           {@const isActive = state.kind === "set" && state.id === set.id}
+          <!-- A set of yours with nothing in it yet: there's nothing to compare or switch to. -->
+          {@const unfilled = set.kind === "user" && set.mods.length === 0}
           <tr class:active={isActive} class:auto={set.kind === "auto"}>
             <th scope="row" class="name">
               <span class="title">{set.name}</span>
@@ -189,15 +199,19 @@
             </th>
             <td class="num tnum">{formatCount(set.mods.length)}</td>
             <td>
-              <span class="cmp tnum" class:same={cmp.same} aria-hidden="true">{cmp.text}</span>
-              <span class="sr-only">{cmp.label}</span>
-              {#if missing > 0}
-                <span class="meta">{formatCount(missing)} not in your library</span>
+              {#if unfilled}
+                <span class="cmp same">Empty. In the Library, select mods, then Mod sets…</span>
+              {:else}
+                <span class="cmp tnum" class:same={cmp.same} aria-hidden="true">{cmp.text}</span>
+                <span class="sr-only">{cmp.label}</span>
+                {#if missing > 0}
+                  <span class="meta">{formatCount(missing)} not in your library</span>
+                {/if}
               {/if}
             </td>
             <td class="actions">
               <!-- Combined: switching to one set ends it, even when the mods already match. -->
-              {#if !cmp.same || combining}
+              {#if !unfilled && (!cmp.same || combining)}
                 <Button size="sm" onclick={() => onSwitch(set)}
                   >{set.kind === "auto" ? "Switch back" : "Switch to this set"}</Button
                 >

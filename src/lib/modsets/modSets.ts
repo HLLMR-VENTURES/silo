@@ -66,7 +66,9 @@ export function activeSetState(
   }
   const baseSet = base ? byId(base.id) : undefined;
   if (baseSet && same(baseSet)) return { kind: "set", id: baseSet.id, name: baseSet.name };
-  const exact = sets.find((s) => s.kind === "user" && same(s));
+  // An empty set matches "nothing active" without anyone having chosen it: counting it as the set
+  // you're on would make adding mods to it turn them on.
+  const exact = sets.find((s) => s.kind === "user" && s.mods.length > 0 && same(s));
   if (exact) return { kind: "set", id: exact.id, name: exact.name };
   if (baseSet)
     return {

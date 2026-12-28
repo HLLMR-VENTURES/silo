@@ -4809,6 +4809,7 @@
               onDelete={setStore.remove}
               onShare={openShare}
               onSaveCurrent={setStore.saveCurrent}
+              onNewEmpty={setStore.createEmptySet}
               onOpenShared={() => go("modSets", "open")}
               onCombine={openCombine}
               combined={setStore.combined}

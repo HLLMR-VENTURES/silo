@@ -143,6 +143,8 @@ export interface ModSets {
   applyMembership(techNames: string[], edits: MembershipEdit[]): Promise<boolean>;
   /** "Mod sets…" → New set from selection: saves the mods as a set without turning any on. */
   saveSelectionAsSet(techNames: string[]): Promise<boolean>;
+  /** My sets → New empty set: a named set with no mods, to fill later from the Library. */
+  createEmptySet(): Promise<void>;
 
   /** The saved combination while several sets are combined, or null. */
   readonly combination: Combination | null;
@@ -681,6 +683,32 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     return writeSet(name, mods, `Saved ${modsCount(mods.length)} as ${name}. No mods were turned on.`, () => {});
   }
 
+  async function createEmptySet() {
+    if (deps.editRefused()) return;
+    const name = (
+      await askText({
+        title: "New empty set",
+        label: "Name",
+        confirm: "Create",
+        // No "Replace" here: that would empty a set you already have.
+        validate: (v) => {
+          if (!v.trim()) return { error: "Give the set a name" };
+          const hit = findLoadoutByName(v, userSets());
+          return hit ? { error: `You already have a set called ${hit.name}.` } : null;
+        },
+      })
+    )?.trim();
+    if (!name || deps.editRefused()) return;
+    try {
+      await saveLoadout(null, name, []);
+      await reload();
+      toast({ message: `Created ${name}. To fill it, select mods in the Library, then use Mod sets…` });
+    } catch (e) {
+      reportError(e, "Saving the set");
+      await reload();
+    }
+  }
+
   async function updateFromCurrent(set: Loadout) {
     // Automatic snapshots are pruned after five more switches: keep edits in a set of your own.
     if (set.kind === "auto") {
@@ -973,6 +1001,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     saveShared,
     applyMembership,
     saveSelectionAsSet,
+    createEmptySet,
     get combination() {
       return combining();
     },

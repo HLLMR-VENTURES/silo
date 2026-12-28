@@ -156,7 +156,9 @@
         : r!.selected.length === 0
           ? "Tick at least one set."
           : r!.target.length === 0
-            ? "None of the mods in the ticked sets are in your library."
+            ? userSets.every((s) => !ticked.has(s.id) || s.mods.length === 0)
+              ? "The ticked sets are empty. Add mods to them first."
+              : "None of the mods in the ticked sets are in your library."
             : p.blocked.length > 0
               ? "Some mods have two builds. Fix them in Diagnose → Problems first."
               : ""),

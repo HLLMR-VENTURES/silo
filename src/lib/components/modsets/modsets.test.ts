@@ -506,6 +506,16 @@ describe("My sets", () => {
     expect(p.onSwitch).toHaveBeenCalledWith(sets[2]);
   });
 
+  it("offers New empty set, and no switch to a set with nothing in it", async () => {
+    const onNewEmpty = vi.fn();
+    mySets({ onNewEmpty, sets: [{ id: 9, name: "Winter", mods: [], kind: "user", createdAt: null }], state: { kind: "none" } });
+    const row = screen.getAllByRole("row")[1];
+    expect(row.textContent).toContain("Empty. In the Library, select mods, then Mod sets…");
+    expect(screen.queryByRole("button", { name: "Switch to this set" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "New empty set" }));
+    expect(onNewEmpty).toHaveBeenCalled();
+  });
+
   it("Custom since an automatic set offers only Save as new", () => {
     mySets({ state: { kind: "custom", id: 3, name: "Before Forestry weekend", changes: 1 } });
     expect(screen.queryByRole("button", { name: "Update the set" })).toBeNull();
