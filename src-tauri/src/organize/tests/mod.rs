@@ -3,6 +3,7 @@
 use super::*;
 
 mod adopt;
+mod combine;
 mod engine;
 mod foldercopy;
 mod foreign;

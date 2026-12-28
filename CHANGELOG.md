@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mod sets → My sets → Combine sets** turns several saved sets on together: tick Base, Trucks
+  and Gauge, say, and swap Gauge for Panhandle later. A preview shows what turns on and what gets
+  parked before anything changes, a mod two ticked sets share stays on until you untick both, and
+  Undo puts back the mods and the ticks. Mods you turn on or park by hand while combining are kept
+  as exceptions you can see and remove.
+- **Library → Mod sets… → New set from selection** saves the selected mods as a set without turning
+  any of them on.
+
 ## [1.0.10] - 2026-12-22
 
 ### Added

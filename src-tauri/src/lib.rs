@@ -5875,6 +5875,38 @@ async fn delete_loadout(app: tauri::AppHandle, id: i64) -> Result<(), error::App
     .map_err(error::AppError::from)
 }
 
+/// The combined mod sets of the mods folder `root` (the one the app shows).
+#[tauri::command]
+async fn get_combination(
+    app: tauri::AppHandle,
+    root: String,
+) -> Result<Option<db::Combination>, error::AppError> {
+    let db = db_path(&app)?;
+    off_main(move || {
+        let key = modsroot::canonical_key(&primary_root(Some(root))?);
+        db::load_combination(&db::open(&db)?, &key)
+    })
+    .await
+    .map_err(error::AppError::from)
+}
+
+/// Save (or forget) the combined mod sets of the mods folder `root`. Touches no mod files; a
+/// folder Silo no longer shows is refused, so one folder's choice can't land on another.
+#[tauri::command]
+async fn set_combination(
+    app: tauri::AppHandle,
+    root: String,
+    value: Option<db::Combination>,
+) -> Result<(), error::AppError> {
+    let db = db_path(&app)?;
+    off_main(move || {
+        let key = modsroot::canonical_key(&primary_root(Some(root))?);
+        db::save_combination(&db::open(&db)?, &key, value.as_ref())
+    })
+    .await
+    .map_err(error::AppError::from)
+}
+
 /// Whether a shared file the user picked is a Multiplayer check file (`"multiplayer"`: checked
 /// against the active mods) or a mod set (`"set"`: previewed). Decided by its content, so a check
 /// file saved as `.json` still opens as one.
@@ -8409,6 +8441,8 @@ pub fn run() {
         replace_loadout_mods,
         delete_loadout,
         save_auto_snapshot,
+        get_combination,
+        set_combination,
         export_set_file,
         shared_file_kind,
         get_savegames,

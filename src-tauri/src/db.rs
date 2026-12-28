@@ -1453,6 +1453,59 @@ pub fn delete_loadout(conn: &mut Connection, id: i64) -> Result<(), String> {
     tx.commit().map_err(|e| e.to_string())
 }
 
+/// Combine sets: the saved sets on together in one mods folder, and what was changed by hand.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Combination {
+    /// Ids of the ticked sets. Empty: a ticked set was deleted, so the mods are just "Custom".
+    pub sets: Vec<i64>,
+    /// Turned on by hand.
+    #[serde(default)]
+    pub on: Vec<String>,
+    /// Parked by hand.
+    #[serde(default)]
+    pub off: Vec<String>,
+}
+
+/// The `app_setting` key of one mods folder's combination (`root` = its `canonical_key`, so an
+/// FS25 profile's own mods folder keeps its own).
+fn combination_key(root: &str) -> String {
+    format!("combination:{root}")
+}
+
+/// One mods folder's combination, or `None` when it isn't combining sets. A value that can't be
+/// read back counts as none: the folder behaves as it did before Combine sets.
+pub fn load_combination(conn: &Connection, root: &str) -> Result<Option<Combination>, String> {
+    let Some(text) = try_get_app_setting(conn, &combination_key(root))? else {
+        return Ok(None);
+    };
+    match serde_json::from_str(&text) {
+        Ok(c) => Ok(Some(c)),
+        Err(e) => {
+            log::warn!("ignoring an unreadable combination of mod sets: {e}");
+            Ok(None)
+        }
+    }
+}
+
+/// Save one mods folder's combination, or forget it with `None`. A mod both on and off is kept
+/// off only.
+pub fn save_combination(
+    conn: &Connection,
+    root: &str,
+    value: Option<&Combination>,
+) -> Result<(), String> {
+    let text = value
+        .map(|c| {
+            let mut c = c.clone();
+            let off: std::collections::HashSet<&String> = c.off.iter().collect();
+            c.on.retain(|t| !off.contains(t));
+            serde_json::to_string(&c)
+        })
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    set_app_setting(conn, &combination_key(root), text.as_deref())
+}
+
 /// Load the organize manifest for one mods folder (`root` = its `modsroot::canonical_key`).
 pub fn load_organized(conn: &Connection, root: &str) -> Vec<OrganizedRow> {
     let Ok(mut stmt) = conn.prepare(
@@ -2055,6 +2108,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         base.join("silo.db")
+    }
+
+    #[test]
+    fn combined_sets_are_kept_per_mods_folder_and_survive_a_reopen() {
+        let path = temp_db("combination");
+        let value = Combination {
+            sets: vec![3, 1],
+            on: vec!["FS25_Extra".into(), "FS25_Both".into()],
+            off: vec!["FS25_Both".into()],
+        };
+        {
+            let conn = open(&path).unwrap();
+            assert_eq!(load_combination(&conn, "/mods").unwrap(), None);
+            save_combination(&conn, "/mods", Some(&value)).unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let got = load_combination(&conn, "/mods").unwrap().unwrap();
+        assert_eq!(got.sets, [3, 1]);
+        // Off wins: a mod is never both.
+        assert_eq!(got.on, ["FS25_Extra"]);
+        assert_eq!(got.off, ["FS25_Both"]);
+        assert_eq!(load_combination(&conn, "/profile/mods").unwrap(), None);
+
+        set_app_setting(&conn, &combination_key("/mods"), Some("not json")).unwrap();
+        assert_eq!(load_combination(&conn, "/mods").unwrap(), None);
+        save_combination(&conn, "/mods", None).unwrap();
+        assert_eq!(get_app_setting(&conn, &combination_key("/mods")), None);
     }
 
     /// Every folder with organized mods, once each, never the legacy '' root; a failed read is
