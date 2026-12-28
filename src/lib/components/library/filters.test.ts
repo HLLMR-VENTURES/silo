@@ -61,6 +61,7 @@ function ctx(over: Partial<FilterContext> = {}): FilterContext {
     tags: (t) => (t === "A_map" ? ["harvest"] : []),
     origin: (t) =>
       t === "A_map" ? "modhub" : t === "B_script" ? "github" : t === "C_broken" ? "site:kingmods.com" : "none",
+    sets: (t) => (t === "A_map" ? [1, 2] : t === "B_script" ? [2] : []),
     ...over,
   };
 }
@@ -212,5 +213,29 @@ describe("needsUpdateOutcome (switching Needs update on)", () => {
   it("doesn't say up to date when the check couldn't start", () => {
     const o = needsUpdateOutcome({ ...base, checked: false, blocked: "Wait for the updates to finish." });
     expect(o).toEqual({ filter: false, say: "Wait for the updates to finish.", tone: "warn" });
+  });
+});
+
+describe("the Mod sets filter", () => {
+  it("shows mods in any ticked set, or in none", () => {
+    const by = (sets: (number | "none")[]) => names(filterMods(mods, { ...NO_FILTERS, sets }, ctx()));
+    expect(by([1])).toEqual(["A_map"]);
+    expect(by([1, 2])).toEqual(["A_map", "B_script"]);
+    // E_hidden is in no set either, but hidden mods stay out.
+    expect(by(["none"])).toEqual(["C_broken", "D_unique", "F_plain"]);
+    expect(by([1, "none"])).toEqual(["A_map", "C_broken", "D_unique", "F_plain"]);
+    expect(by([99])).toEqual([]);
+  });
+
+  it("has one removable chip per tick, apart from the Filters button's count", () => {
+    const f = { ...NO_FILTERS, sets: [2, "none"] as const };
+    expect(filterChips(f, "", "", (id) => `Set ${id}`)).toEqual([
+      { id: "set:2", label: "Set: Set 2" },
+      { id: "set:none", label: "In no set" },
+    ]);
+    expect(withoutFilter(f, "set:2").sets).toEqual(["none"]);
+    expect(withoutFilter(f, "set:none").sets).toEqual([2]);
+    expect(popoverCount(f)).toBe(0);
+    expect(noFilters(f)).toBe(false);
   });
 });

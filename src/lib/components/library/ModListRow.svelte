@@ -6,8 +6,9 @@
 
 <script lang="ts">
   // One library row, rendered inside a VirtualList item (which holds the focus and the keys):
-  //   [☐] [icon] Courseplay                     [Verified build] [Update]  (●━) Active  ⋯
+  //   [☐] [icon] Courseplay          [Verified build] [Update]  ▤ Harvest, MP  (●━) Active  ⋯
   //              Courseplay Dev Team · 8.0.0.4 · Scripts & Tools · 6.2 MB
+  // ▤ is the Mod sets column: the saved sets holding the mod, opening "Mod sets…" for it.
   // Inline: the selection checkbox (on hover/focus, always once anything is selected), the Active
   // switch and the ⋯ menu. Everything else (favorite, hide, flag, category, settings, Find in
   // Browse) lives in the ⋯ / right-click menu. Parked rows desaturate the icon and say "Parked";
@@ -20,6 +21,7 @@
   import { displayVersion, modSizeLabel } from "../../format";
   import type { ModEntry } from "../../types";
   import BadgeRow from "./BadgeRow.svelte";
+  import SetCell from "./SetCell.svelte";
   import { cachedModIcon, loadModIcon } from "./modIcon";
   import type { MenuTarget } from "./roving";
   import type { BadgeSpec } from "./rowBadges";
@@ -43,6 +45,10 @@
     onOpen: () => void;
     onMenu: (at: MenuTarget) => void;
     onSelect?: (id: string, intent: { shift: boolean; ctrl: boolean }) => void;
+    /** Names of the saved sets holding this mod. */
+    setNames?: readonly string[];
+    /** Open "Mod sets…" for this mod. Left out, there's no Mod sets column. */
+    onSets?: () => void;
   }
 
   let {
@@ -59,6 +65,8 @@
     onOpen,
     onMenu,
     onSelect,
+    setNames = [],
+    onSets,
   }: Props = $props();
 
   const title = $derived(mod.title ?? mod.techName);
@@ -121,6 +129,7 @@
   class:selecting={selectionMode || selected}
   class:flagged
   class:has-error={!!mod.error}
+  class:with-sets={!!onSets}
   {onclick}
   {oncontextmenu}
 >
@@ -145,6 +154,10 @@
   </span>
 
   <span class="badges"><BadgeRow {badges} /></span>
+
+  {#if onSets}
+    <span class="sets"><SetCell names={setNames} {title} onopen={onSets} /></span>
+  {/if}
 
   <span class="state">
     <Switch checked={active} controlled ariaLabel="Active: {title}" tabindex={-1} onchange={onToggle} />
@@ -174,6 +187,20 @@
     padding: 0 var(--sp-2) 0 var(--sp-3);
     border-bottom: 1px solid var(--border);
     cursor: pointer;
+  }
+  .row.with-sets {
+    grid-template-columns: 1.5rem auto minmax(0, 1fr) auto auto auto auto;
+  }
+  /* A fixed width, so the column lines up down the list whatever the set names are. */
+  .sets {
+    display: flex;
+    width: 11rem;
+    min-width: 0;
+  }
+  @container (max-width: 760px) {
+    .sets {
+      width: 7.5rem;
+    }
   }
   .row:hover {
     background: color-mix(in srgb, var(--primary) 5%, transparent);

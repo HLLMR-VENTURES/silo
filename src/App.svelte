@@ -255,7 +255,7 @@
   import { createModSets } from "./lib/modsets/modSetsStore.svelte";
   import { createCombinationStore } from "./lib/modsets/combineStore.svelte";
   import CombineSetsDialog from "./lib/components/modsets/CombineSetsDialog.svelte";
-  import { activeSetLine, saveModStats, stripSetName } from "./lib/modsets/modSets";
+  import { activeSetLine, saveModStats, sortSets, stripSetName } from "./lib/modsets/modSets";
   import type { MembershipEdit } from "./lib/modsets/membership";
   import { listenForSharedSets } from "./lib/modsets/deepLink";
   import GeneralSettings from "./lib/components/settings/GeneralSettings.svelte";
@@ -2706,10 +2706,36 @@
     hasUpdate: (t) => updatesSet.has(t),
     tags: (t) => tagsOf(t),
     origin: (t) => modOrigin(sourceMap[t]?.url, repoMap[t] != null),
+    sets: (t) => setsByMod.get(t)?.map((s) => s.id) ?? [],
     verdict: (m) => getVerdict(m as ModEntry)?.status,
   };
+  /** Your saved sets (not the automatic ones) by name, and which of them hold each mod: the
+   *  Library's Mod sets column and filter. */
+  const userSetList = $derived(sortSets(setStore.sets).filter((s) => s.kind === "user"));
+  const setsByMod = $derived.by(() => {
+    const map = new Map<string, { id: number; name: string }[]>();
+    for (const s of userSetList) {
+      for (const t of s.mods) {
+        const held = map.get(t);
+        if (held) held.push(s);
+        else map.set(t, [s]);
+      }
+    }
+    return map;
+  });
+  const setNamesOf = (techName: string) => setsByMod.get(techName)?.map((s) => s.name) ?? [];
+  // A deleted set can't stay ticked in the filter.
+  $effect(() => {
+    const known = new Set(userSetList.map((s) => s.id));
+    untrack(() => {
+      const kept = libFilters.sets.filter((s) => s === "none" || known.has(s));
+      if (kept.length !== libFilters.sets.length) libFilters = { ...libFilters, sets: kept };
+    });
+  });
   /** The filters in effect as chips (the category too), for ActiveFilters. */
-  const libChips = $derived(filterChips(libFilters, libCat, libSub));
+  const libChips = $derived(
+    filterChips(libFilters, libCat, libSub, (id) => userSetList.find((s) => s.id === id)?.name ?? "Deleted set"),
+  );
   function removeLibFilter(id: string) {
     if (id === "category") {
       libCat = "";
@@ -2761,6 +2787,18 @@
       libFilters.source,
     ),
   );
+  /** The Mod sets picker's choices and the "In no set" count (hidden mods aside, too). */
+  const libSetChoices = $derived.by(() => {
+    const counts = new Map<number, number>();
+    let none = 0;
+    for (const m of effectiveMods) {
+      if (!libFilters.hidden && cur(m.techName).hidden) continue;
+      const held = setsByMod.get(m.techName);
+      if (!held) none++;
+      else for (const s of held) counts.set(s.id, (counts.get(s.id) ?? 0) + 1);
+    }
+    return { sets: userSetList.map((s) => ({ id: s.id, name: s.name, count: counts.get(s.id) ?? 0 })), none };
+  });
 
   let sortBy = $state<SortKey>("added");
   let sortDir = $state<"asc" | "desc">("desc");
@@ -2785,7 +2823,11 @@
   let bulkBarEl = $state<HTMLElement | null>(null);
   let libToolbar = $state<{ focusFilters: () => boolean; focusFirst: () => boolean }>();
   /** A row's accessible name: its title and state ("Courseplay, active"). */
-  const rowLabel = (m: ModEntry) => `${m.title ?? m.techName}, ${isOn(m) ? "active" : "parked"}`;
+  const rowLabel = (m: ModEntry) => {
+    const held = setNamesOf(m.techName);
+    const inSets = held.length > 0 ? `, in ${held.join(", ")}` : "";
+    return `${m.title ?? m.techName}, ${isOn(m) ? "active" : "parked"}${inSets}`;
+  };
   // List ↔ cards: the new view starts on the mod the old one was on (focused if focus was in it,
   // else just scrolled to and made the tab stop).
   let shownView = untrack(() => libView);
@@ -4662,6 +4704,8 @@
               {updateChecking}
               tags={allTags}
               sources={libSources}
+              sets={libSetChoices.sets}
+              noSetCount={libSetChoices.none}
               counts={{
                 attention: attentionCount,
                 conflicted: conflictedSet.size,
@@ -4731,6 +4775,8 @@
                     onOpen={() => (detailMod = mod)}
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
+                    setNames={setNamesOf(mod.techName)}
+                    onSets={() => openMembership([mod], false)}
                   />
                 {/snippet}
               </VirtualGrid>
@@ -4765,6 +4811,8 @@
                     onOpen={() => (detailMod = mod)}
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
+                    setNames={setNamesOf(mod.techName)}
+                    onSets={() => openMembership([mod], false)}
                   />
                 {/snippet}
               </VirtualList>

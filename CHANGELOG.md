@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any of them on.
 - **Mod sets → My sets → New empty set** creates a named set with no mods, to add to later from the
   Library. Nothing is turned on or parked.
+- **Library: a Mod sets column and filter.** Each mod shows the saved sets it's in; click that to add
+  it to or remove it from sets. **Mod sets** beside Filters shows the mods in any ticked set, or in
+  none.
 
 ## [1.0.10] - 2026-12-22
 

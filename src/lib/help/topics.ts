@@ -31,7 +31,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "mod-sets",
     title: "Mod sets",
-    body: "A mod set is a saved list of active mods. Save your active mods as a set, or start with an empty set and add mods to it from the Library (select them, then Mod sets…). Switch between sets for different farms, or share a set so friends can match it for multiplayer.",
+    body: "A mod set is a saved list of active mods. Save your active mods as a set, or start with an empty set and add mods to it from the Library (select them, then Mod sets…). The Library's Mod sets column shows which sets hold each mod (click it to change them), and its Mod sets button filters the list by them. Switch between sets for different farms, or share a set so friends can match it for multiplayer.",
     aliases: ["loadouts", "loadout", "collections", "profiles", "presets"],
   },
   {
