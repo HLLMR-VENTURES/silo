@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Mods that add the same brand are now a **Note** in **Diagnose → Conflicts**, not a **Problem** or
+  **Review**. The game keeps the first one and every mod's items still show under that brand; at
+  most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
+
 ## [1.0.10] - 2026-12-22
 
 ### Added
