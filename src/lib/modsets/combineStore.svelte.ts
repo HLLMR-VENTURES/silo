@@ -22,7 +22,8 @@ export interface CombinationStore {
 
 /** @param folder the mods folder shown now, or null */
 export function createCombinationStore(folder: () => string | null): CombinationStore {
-  let value = $state<Combination | null>(null);
+  // Raw: `save` tells its own value from a newer one by identity, which a state proxy would break.
+  let value = $state.raw<Combination | null>(null);
   let root = $state<string | null>(null);
   /** Only the newest read lands: an older one may be another folder's. */
   let reads = 0;

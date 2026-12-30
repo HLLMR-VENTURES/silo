@@ -1297,37 +1297,32 @@ pub fn set_tags(conn: &mut Connection, tech_name: &str, tags: &[String]) -> Resu
     tx.commit().map_err(|e| e.to_string())
 }
 
-/// Load all saved loadouts with their mod lists.
-pub fn load_loadouts(conn: &Connection) -> Vec<Loadout> {
-    let Ok(mut stmt) = conn
-        .prepare("SELECT id, name, kind, created_at FROM loadout ORDER BY name COLLATE NOCASE, id")
-    else {
-        return Vec::new();
-    };
-    let heads: Vec<(i64, String, String, Option<i64>)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-        .map(|r| r.flatten().collect())
-        .unwrap_or_default();
+/// Load all saved loadouts with their mod lists. A read that fails is an error, never an empty
+/// list or a set with no mods: callers take a set that isn't listed as deleted.
+pub fn load_loadouts(conn: &Connection) -> Result<Vec<Loadout>, String> {
+    read_loadouts(conn).map_err(|e| e.to_string())
+}
 
-    heads
-        .into_iter()
-        .map(|(id, name, kind, created_at)| {
-            let mods = conn
-                .prepare("SELECT tech_name FROM loadout_mod WHERE loadout_id = ?1")
-                .and_then(|mut s| {
-                    s.query_map([id], |r| r.get::<_, String>(0))
-                        .map(|rows| rows.flatten().collect::<Vec<_>>())
-                })
-                .unwrap_or_default();
-            Loadout {
-                id,
-                name,
-                mods,
-                kind,
-                created_at,
-            }
-        })
-        .collect()
+fn read_loadouts(conn: &Connection) -> rusqlite::Result<Vec<Loadout>> {
+    let mut sets = conn
+        .prepare("SELECT id, name, kind, created_at FROM loadout ORDER BY name COLLATE NOCASE, id")?
+        .query_map([], |r| {
+            Ok(Loadout {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                mods: Vec::new(),
+                kind: r.get(2)?,
+                created_at: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut mods = conn.prepare("SELECT tech_name FROM loadout_mod WHERE loadout_id = ?1")?;
+    for set in &mut sets {
+        set.mods = mods
+            .query_map([set.id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(sets)
 }
 
 /// Create (id None) or update (id Some) a loadout; returns its id. A new one is a user set; an
@@ -2574,7 +2569,7 @@ mod tests {
         v1_database(&path);
         let conn = open(&path).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
-        let sets = load_loadouts(&conn);
+        let sets = load_loadouts(&conn).unwrap();
         assert_eq!(sets.len(), 1);
         assert_eq!(sets[0].id, 7);
         assert_eq!(sets[0].name, "Harvest 2026");
@@ -2595,7 +2590,7 @@ mod tests {
         drop(c);
         // Opening again changes nothing.
         let conn = open(&path).unwrap();
-        assert_eq!(load_loadouts(&conn).len(), 1);
+        assert_eq!(load_loadouts(&conn).unwrap().len(), 1);
     }
 
     #[test]
@@ -2608,7 +2603,7 @@ mod tests {
                 save_auto_snapshot(&mut c, &format!("Before {i}"), &[format!("FS25_{i}")]).unwrap()
             })
             .collect();
-        let sets = load_loadouts(&c);
+        let sets = load_loadouts(&c).unwrap();
         let autos: Vec<&Loadout> = sets.iter().filter(|l| l.kind == KIND_AUTO).collect();
         assert_eq!(autos.len(), AUTO_SNAPSHOTS_KEPT as usize);
         let mut kept: Vec<i64> = autos.iter().map(|l| l.id).collect();
@@ -2632,12 +2627,31 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_read_of_the_sets_is_an_error_not_an_empty_list() {
+        let path = temp_db("sets_unreadable");
+        let mut c = open(&path).unwrap();
+        save_loadout(&mut c, None, "Harvest", &["FS25_A".to_string()]).unwrap();
+        // A set whose mods can't be read isn't a set with no mods.
+        c.execute("ALTER TABLE loadout_mod RENAME TO loadout_mod_x", [])
+            .unwrap();
+        assert!(load_loadouts(&c).is_err());
+        c.execute("ALTER TABLE loadout_mod_x RENAME TO loadout_mod", [])
+            .unwrap();
+        assert_eq!(load_loadouts(&c).unwrap()[0].mods, ["FS25_A"]);
+        // Sets that can't be read aren't deleted sets.
+        c.execute("ALTER TABLE loadout RENAME TO loadout_x", [])
+            .unwrap();
+        assert!(load_loadouts(&c).is_err());
+    }
+
+    #[test]
     fn updating_a_set_keeps_its_kind() {
         let path = temp_db("update_kind");
         let mut c = open(&path).unwrap();
         let auto = save_auto_snapshot(&mut c, "Before X", &["FS25_A".to_string()]).unwrap();
         save_loadout(&mut c, Some(auto), "Before X", &["FS25_B".to_string()]).unwrap();
         let l = load_loadouts(&c)
+            .unwrap()
             .into_iter()
             .find(|l| l.id == auto)
             .unwrap();
@@ -2654,12 +2668,12 @@ mod tests {
         for i in 1..=AUTO_SNAPSHOTS_KEPT {
             save_auto_snapshot(&mut c, &format!("Before {i}"), &[]).unwrap();
         }
-        assert!(load_loadouts(&c).iter().all(|l| l.id != stale));
+        assert!(load_loadouts(&c).unwrap().iter().all(|l| l.id != stale));
         let err =
             save_loadout(&mut c, Some(stale), "Before 0", &["FS25_B".to_string()]).unwrap_err();
         assert_eq!(err, LOADOUT_GONE);
         assert!(
-            load_loadouts(&c).iter().all(|l| l.id != stale),
+            load_loadouts(&c).unwrap().iter().all(|l| l.id != stale),
             "not recreated"
         );
         let orphans: i64 = c
@@ -2689,7 +2703,7 @@ mod tests {
             ],
         )
         .unwrap();
-        let sets = load_loadouts(&c);
+        let sets = load_loadouts(&c).unwrap();
         let get = |id: i64| sets.iter().find(|l| l.id == id).unwrap();
         let mut am = get(a).mods.clone();
         am.sort();
@@ -2710,7 +2724,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("no longer exists"), "{err}");
-        let sets = load_loadouts(&c);
+        let sets = load_loadouts(&c).unwrap();
         assert_eq!(sets[0].mods, ["FS25_A"], "the first edit was rolled back");
         let orphans: i64 = c
             .query_row(
@@ -2831,7 +2845,7 @@ mod tests {
         }
         damage(&path);
         let conn = open(&path).unwrap();
-        assert_eq!(load_loadouts(&conn)[0].name, "Before");
+        assert_eq!(load_loadouts(&conn).unwrap()[0].name, "Before");
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |r| r.get(0))
             .unwrap();
@@ -2854,7 +2868,7 @@ mod tests {
         drop(open(&path).unwrap());
         damage(&path);
         let conn = open(&path).unwrap();
-        assert!(load_loadouts(&conn).is_empty());
+        assert!(load_loadouts(&conn).unwrap().is_empty());
         let notices = notices_for(&path);
         assert!(
             notices.iter().any(|n| n.contains("started a new one")),
@@ -2911,7 +2925,7 @@ mod tests {
         let tmp = path.with_file_name("silo.db.restore-tmp");
         fail_renames_from(&tmp);
         let conn = open(&path).unwrap();
-        assert!(load_loadouts(&conn).is_empty(), "a new database");
+        assert!(load_loadouts(&conn).unwrap().is_empty(), "a new database");
         assert!(!tmp.exists(), "the half-restored copy is cleaned up");
         assert_eq!(set_aside(&path).len(), 1);
         let notices = notices_for(&path);
@@ -2949,7 +2963,7 @@ mod tests {
             empty_out(&path, zero_bytes);
             let conn = open(&path).unwrap();
             assert_eq!(
-                load_loadouts(&conn)[0].name,
+                load_loadouts(&conn).unwrap()[0].name,
                 "Kept",
                 "zero bytes: {zero_bytes}"
             );
@@ -2964,7 +2978,7 @@ mod tests {
         drop(open(&path).unwrap());
         empty_out(&path, true);
         let conn = open(&path).unwrap();
-        assert!(load_loadouts(&conn).is_empty());
+        assert!(load_loadouts(&conn).unwrap().is_empty());
         assert!(set_aside(&path).is_empty());
         assert!(notices_for(&path).is_empty());
     }
@@ -2984,7 +2998,7 @@ mod tests {
         }
         std::fs::remove_file(&path).unwrap();
         let conn = open(&path).unwrap();
-        assert!(load_loadouts(&conn).is_empty(), "a new database");
+        assert!(load_loadouts(&conn).unwrap().is_empty(), "a new database");
         let notices = notices_for(&path);
         let dir = dir.display().to_string();
         assert!(notices.iter().any(|n| n.contains(&dir)), "{notices:?}");
@@ -3118,7 +3132,7 @@ mod tests {
         }
         damage(&path);
         let conn = open(&path).unwrap();
-        assert_eq!(load_loadouts(&conn)[0].name, "Good");
+        assert_eq!(load_loadouts(&conn).unwrap()[0].name, "Good");
     }
 
     #[test]
@@ -3157,7 +3171,7 @@ mod tests {
         }
         damage(&path);
         let conn = open(&path).unwrap();
-        assert_eq!(load_loadouts(&conn)[0].name, "Past");
+        assert_eq!(load_loadouts(&conn).unwrap()[0].name, "Past");
     }
 
     #[test]
@@ -3178,7 +3192,7 @@ mod tests {
         }
         damage(&path);
         let conn = open(&path).unwrap();
-        assert_eq!(load_loadouts(&conn)[0].name, "Good");
+        assert_eq!(load_loadouts(&conn).unwrap()[0].name, "Good");
     }
 
     #[test]

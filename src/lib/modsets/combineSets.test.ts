@@ -46,10 +46,11 @@ vi.mock("../ui", async (importOriginal) => ({
   toast: vi.fn(() => ({ id: 1, dismiss: vi.fn() })),
 }));
 
-import { saveAutoSnapshot, setCombination } from "../api";
+import { getLoadouts, saveAutoSnapshot, setCombination } from "../api";
 import { ask, askText, toast } from "../ui";
 import type { ToastOptions } from "../ui/toasts.svelte";
 import { sameMods } from "../loadoutSafety";
+import { setSwitchOutcome } from "../state/switchOutcome";
 import { createSwitchUndo } from "../state/switchUndo";
 import { createCombinationStore } from "./combineStore.svelte";
 import { createModSets } from "./modSetsStore.svelte";
@@ -87,15 +88,18 @@ async function setup(opts: { active?: string[]; library?: string[]; root?: strin
   };
   const library = new Set(opts.library ?? ALL);
   const writes: { target: string[]; on: string[]; off: string[] }[] = [];
+  // As App's switchActiveSet: mods Silo can't park stay on, and then it never says "clean".
   const setActiveSetTo = vi.fn(async (target: string[], _label?: string) => {
-    const next = new Set(target);
+    const was = state.active;
+    const stay = [...was].filter((t) => state.pinned.has(t) && !target.includes(t));
+    const next = new Set([...target, ...stay]);
     writes.push({
       target: [...next].sort(),
       on: [...next].filter((t) => !state.active.has(t)).sort(),
       off: [...state.active].filter((t) => !next.has(t)).sort(),
     });
     state.active = next;
-    return true as boolean | null;
+    return setSwitchOutcome(true, stay.length === 0, was, next);
   });
   const revalidate = vi.fn(async () => true);
   const editRefused = vi.fn(() => false);
@@ -346,6 +350,158 @@ describe("changes by hand while combined", () => {
     await lastUndo().action!.run();
     expect(t.active()).toEqual(before);
     expect(t.store.combination).toEqual({ sets: [BASE, GAUGE], on: [], off: ["GPS"] });
+  });
+});
+
+describe("leaving Combine mode", () => {
+  const named = (name: string) => db.sets.find((s) => s.name === name)!;
+
+  it("a switch to one set ends it with an unzipped folder mod left on, and Undo brings it back", async () => {
+    const t = await setup({ active: ["Extra"] });
+    t.state.pinned.add("Extra");
+    await t.apply(draft(BASE, GAUGE));
+    const before = t.active();
+    await t.store.switchTo(named("Trucks"));
+    expect(t.active()).toEqual(["Extra", "Flatbed", "Peterbilt"]);
+    expect(t.store.combination).toBeNull();
+    expect(db.combos.size).toBe(0);
+    await lastUndo().action!.run();
+    expect(t.active()).toEqual(before);
+    expect(t.store.combination!.sets).toEqual([BASE, GAUGE]);
+  });
+
+  it("ends when only a folder mod differs from the set switched to: nothing to switch", async () => {
+    const t = await setup({ active: ["Extra"] });
+    t.state.pinned.add("Extra");
+    await t.apply(draft(BASE));
+    t.setActiveSetTo.mockClear();
+    await t.store.switchTo(named("Base"));
+    expect(t.setActiveSetTo).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(t.store.combination).toBeNull();
+    expect(messages()).toContain("Already using Base. Stopped combining sets.");
+  });
+
+  it("keeps combining when the switch really fell short", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, GAUGE));
+    t.setActiveSetTo.mockImplementationOnce(async () => {
+      t.state.active = new Set(["Peterbilt", "GPS"]); // Flatbed didn't link, GPS didn't park
+      return false;
+    });
+    await t.store.switchTo(named("Trucks"));
+    expect(t.store.combination!.sets).toEqual([BASE, GAUGE]);
+  });
+
+  it("Stop combining leaves the mods alone, and Undo combines again", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, GAUGE));
+    t.byHand({ off: ["Peterbilt"] });
+    const before = t.active();
+    const writes = t.writes.length;
+    await t.store.stopCombining();
+    expect(t.store.combination).toBeNull();
+    expect(t.store.combined!.line).toBe("Custom");
+    await lastUndo().action!.run();
+    expect(t.store.combination).toEqual({ sets: [BASE, GAUGE], on: [], off: ["Peterbilt"] });
+    expect(t.active()).toEqual(before);
+    expect(t.writes.length).toBe(writes);
+  });
+
+  it("Stop combining waits for a library change", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, GAUGE));
+    t.editRefused.mockReturnValue(true);
+    await t.store.stopCombining();
+    expect(t.store.combination!.sets).toEqual([BASE, GAUGE]);
+  });
+
+  it("Undo after a combined set was deleted puts the mods back as Custom", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, TRUCKS));
+    const before = t.active();
+    await t.store.switchTo(named("Gauge"));
+    const undo = lastUndo();
+    await t.store.remove(named("Trucks"));
+    await undo.action!.run();
+    expect(t.active()).toEqual(before);
+    expect(t.store.combination).toBeNull();
+    expect(t.store.combined!.line).toBe("Custom");
+    expect(db.combos.get("/mods")).toEqual({ sets: [], on: [], off: [] });
+  });
+});
+
+describe("when something fails", () => {
+  it("a failed read of the sets doesn't detach the combination", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, GAUGE));
+    vi.mocked(getLoadouts).mockRejectedValueOnce(new Error("database is locked"));
+    await t.store.load();
+    await t.store.loadCombination();
+    expect(t.store.combination!.sets).toEqual([BASE, GAUGE]);
+    expect((db.combos.get("/mods") as Combination).sets).toEqual([BASE, GAUGE]);
+  });
+
+  it("a failed save puts the old combination back, and the mods can still be undone", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, GAUGE));
+    const before = t.active();
+    vi.mocked(setCombination).mockRejectedValueOnce(new Error("database is locked"));
+    t.byHand({ on: ["Extra"] });
+    await vi.waitFor(() => expect(t.store.combination!.on).toEqual([]));
+    expect(t.store.combined!.drift).toEqual({ extra: ["Extra"], lacking: [] });
+    await lastUndo().action!.run();
+    expect(t.active()).toEqual(before);
+  });
+
+  it("doesn't say Combined when the combination wasn't saved", async () => {
+    const t = await setup();
+    vi.mocked(setCombination).mockRejectedValueOnce(new Error("database is locked"));
+    await t.apply(draft(BASE, GAUGE));
+    expect(t.store.combination).toBeNull();
+    expect(messages()).toContain("Your mods changed, but combining Base + Gauge wasn't saved.");
+  });
+
+  it("Follow sets keeps the exception and says so when the mod couldn't be parked", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE));
+    t.byHand({ on: ["Extra"] });
+    t.setActiveSetTo.mockResolvedValueOnce(false); // locked: still on
+    await t.store.followSets("Extra");
+    expect(t.store.combination!.on).toEqual(["Extra"]);
+    expect(messages().at(-1)).toBe("Parking Extra finished with problems.");
+  });
+});
+
+describe("what the toasts say", () => {
+  it("a folder mod the preview said stays on isn't a problem", async () => {
+    const t = await setup({ active: ["Extra"] });
+    t.state.pinned.add("Extra");
+    await t.apply(draft(BASE));
+    expect(messages()).toContain("Combined Base.");
+  });
+
+  it("replacing a set from a selection names the selection, not the current mods", async () => {
+    const t = await setup();
+    vi.mocked(askText).mockResolvedValueOnce("Trucks");
+    await t.store.saveSelectionAsSet(["Extra"]);
+    expect(messages().at(-1)).toBe("Replaced Trucks with the 1 mod you selected. No mods were turned on.");
+    vi.mocked(askText).mockResolvedValueOnce("Trucks");
+    await t.store.saveCurrent();
+    expect(messages().at(-1)).toBe("Saved your current mods to Trucks.");
+  });
+});
+
+describe("Find the problem mod while combined", () => {
+  it("keeps the culprit it parked as an exception, so Apply doesn't turn it back on", async () => {
+    const t = await setup();
+    await t.apply(draft(BASE, TRUCKS));
+    t.state.active = new Set(t.active().filter((x) => x !== "Flatbed"));
+    t.store.noteManual(["Flatbed"], []); // as App does when the search ends
+    expect(t.store.combination!.off).toEqual(["Flatbed"]);
+    expect(t.store.combined!.drift).toBeNull();
+    await t.apply({ ...t.store.draft(), sets: [BASE, TRUCKS, GAUGE] });
+    expect(t.active()).not.toContain("Flatbed");
   });
 });
 

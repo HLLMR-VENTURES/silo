@@ -3,7 +3,7 @@
 // without a click), a Multiplayer check file is checked on click, and the one Share dialog's
 // three ways (link, .silo file, Multiplayer check file).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { AppError } from "../../errors";
 import { tick } from "svelte";
 
@@ -486,6 +486,17 @@ describe("My sets", () => {
     render(MySetsTab, props);
     return props;
   }
+
+  it("offers Stop combining only while sets are combined", async () => {
+    const onStopCombining = vi.fn();
+    const combined = { name: "A + B", line: "A + B · 2 active", strip: "A + B", resolution: null, drift: null };
+    mySets({ onStopCombining, combined, combinedIds: [1, 2], state: { kind: "none" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Stop combining" }));
+    expect(onStopCombining).toHaveBeenCalledTimes(1);
+    cleanup();
+    mySets({ onStopCombining });
+    expect(screen.queryByRole("button", { name: "Stop combining" })).not.toBeInTheDocument();
+  });
 
   it("compares each set with the active mods; the matching one has no Switch", async () => {
     const p = mySets();

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Gauge, say, and swap Gauge for Panhandle later. A preview shows what turns on and what gets
   parked before anything changes, a mod two ticked sets share stays on until you untick both, and
   Undo puts back the mods and the ticks. Mods you turn on or park by hand while combining are kept
-  as exceptions you can see and remove.
+  as exceptions you can see and remove. **Stop combining** ends it and leaves your mods as they are.
 - **Library → Mod sets… → New set from selection** saves the selected mods as a set without turning
   any of them on.
 - **Mod sets → My sets → New empty set** creates a named set with no mods, to add to later from the
@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mods that add the same brand are now a **Note** in **Diagnose → Conflicts**, not a **Problem** or
   **Review**. The game keeps the first one and every mod's items still show under that brand; at
   most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
+- When Silo can't read your saved mod sets, it says so instead of showing none, or a set with no
+  mods.
 
 ### Security
 

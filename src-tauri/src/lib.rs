@@ -5822,7 +5822,7 @@ async fn archive_adopt_apply(
 #[tauri::command]
 async fn get_loadouts(app: tauri::AppHandle) -> Result<Vec<db::Loadout>, String> {
     let db = db_path(&app)?;
-    off_main(move || Ok(db::load_loadouts(&db::open(&db)?))).await
+    off_main(move || db::load_loadouts(&db::open(&db)?)).await
 }
 
 #[tauri::command]

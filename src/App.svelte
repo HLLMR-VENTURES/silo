@@ -1243,6 +1243,8 @@
     if (fgBlocked || scanning) return;
     const d = c?.drift;
     const key = d ? JSON.stringify([roots[0], [...d.extra].sort(), [...d.lacking].sort()]) : "";
+    // Back in step: the same difference later is a new one, so it's said again.
+    if (c?.resolution && !d && libraryScanned && !bisecting && !bisectRecovery) driftDismissed = "";
     if (!d || !libraryScanned || bisecting || bisectRecovery || key === driftDismissed) {
       untrack(() => syncNotice(DRIFT_KEY, null));
       return;
@@ -4776,7 +4778,7 @@
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
                     setNames={setNamesOf(mod.techName)}
-                    onSets={() => openMembership([mod], false)}
+                    onSets={userSetList.length > 0 ? () => openMembership([mod], false) : undefined}
                   />
                 {/snippet}
               </VirtualGrid>
@@ -4812,7 +4814,7 @@
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
                     setNames={setNamesOf(mod.techName)}
-                    onSets={() => openMembership([mod], false)}
+                    onSets={userSetList.length > 0 ? () => openMembership([mod], false) : undefined}
                   />
                 {/snippet}
               </VirtualList>
@@ -4860,6 +4862,7 @@
               onNewEmpty={setStore.createEmptySet}
               onOpenShared={() => go("modSets", "open")}
               onCombine={openCombine}
+              onStopCombining={setStore.stopCombining}
               combined={setStore.combined}
               combinedIds={setStore.combination?.sets ?? []}
             >
@@ -5144,6 +5147,9 @@
           lockReason={fgReason}
           onBisectFinished={(parked) => {
             lastCrash = null; // the search settled the crash it was started for
+            // Parked for good: while sets are combined it's an exception, like any mod parked by
+            // hand, so the next Apply doesn't turn the culprit back on.
+            if (parked) setStore.noteManual([parked], []);
             if (parked) success(`Your mods are back, and ${libraryLookup(parked)?.title ?? parked} stays parked. Play again to check.`);
             else success("Your mods are back as they were.");
           }}

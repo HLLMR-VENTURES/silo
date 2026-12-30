@@ -32,6 +32,8 @@
     after?: Snippet;
     /** Open the Combine sets checklist. Left out, the button isn't shown. */
     onCombine?: () => void;
+    /** Stop combining and leave the mods as they are. Left out, the button isn't shown. */
+    onStopCombining?: () => void;
     /** The combined sets the mods are on, and their ids. */
     combined?: CombinedState | null;
     combinedIds?: readonly number[];
@@ -52,6 +54,7 @@
     onNewEmpty,
     after,
     onCombine,
+    onStopCombining,
     combined = null,
     combinedIds = [],
   }: Props = $props();
@@ -142,6 +145,15 @@
           title={lockReason || undefined}
           onclick={onSaveCurrent}>Save as new</Button
         >
+        {#if onStopCombining}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!lockReason}
+            title={lockReason || "Leaves your mods as they are"}
+            onclick={onStopCombining}>Stop combining</Button
+          >
+        {/if}
       </div>
     {:else if state.kind === "custom" && currentSet}
       <div class="custom">

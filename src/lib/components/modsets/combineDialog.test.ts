@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Combine sets checklist: ticking only changes the preview, Cancel writes nothing, Apply is off
 // with a reason when there's nothing to apply, and it works from the keyboard.
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { tick } from "svelte";
@@ -17,13 +17,12 @@ const set = (id: number, name: string, mods: string[], kind: Loadout["kind"] = "
   kind,
   createdAt: null,
 });
-const sets = [
+const fixtures = [
   set(1, "Base", ["GPS", "AutoDrive"]),
   set(2, "Trucks", ["Peterbilt", "Flatbed"]),
   set(3, "Gauge", ["GaugeMap", "AutoDrive", "Peterbilt"]),
   set(9, "Before Base", ["GPS"], "auto"),
 ];
-const library = new Set(sets.flatMap((s) => s.mods));
 const five = ["GPS", "AutoDrive", "Peterbilt", "Flatbed", "GaugeMap"];
 
 function setup(
@@ -33,8 +32,11 @@ function setup(
     result?: CombineResult;
     blocked?: { techName: string; reason: string }[];
     unsaved?: boolean;
+    sets?: Loadout[];
   } = {},
 ) {
+  const sets = opts.sets ?? fixtures;
+  const library = new Set(sets.flatMap((s) => s.mods));
   const active = new Set(opts.active ?? five);
   const onapply = vi.fn(async (_d: Combination, _k: string) => opts.result ?? ("applied" as CombineResult));
   const onsavecurrent = vi.fn();
@@ -62,6 +64,15 @@ function setup(
   const apply = () => screen.getByRole("button", { name: "Apply" });
   return { onapply, onsavecurrent, box, section, apply, user: userEvent.setup() };
 }
+
+beforeAll(() => {
+  // jsdom has none; the virtualized list measures itself with it.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
 
 describe("CombineSetsDialog", () => {
   it("lists your sets with counts, ticked as the combination is, without snapshots", () => {
@@ -135,6 +146,36 @@ describe("CombineSetsDialog", () => {
     expect(screen.queryByRole("region", { name: /Changed by you/ })).not.toBeInTheDocument();
     await t.user.click(t.apply());
     expect(t.onapply.mock.calls[0][0]).toMatchObject({ on: [], off: [] });
+  });
+
+  it("Keep parked leaves a mod off as an exception instead of turning it on", async () => {
+    const t = setup({ initial: { sets: [1, 2], on: ["GaugeMap"], off: [] }, active: ["GPS", "AutoDrive", "Peterbilt"] });
+    const on = within(t.section(/Turns on/));
+    await t.user.click(on.getByRole("button", { name: "Keep parked: Flatbed" }));
+    expect(screen.getByText("Stays parked, overriding Trucks")).toBeInTheDocument();
+    // One turned on by hand, in no ticked set, needs no exception to stay off.
+    await t.user.click(screen.getByRole("button", { name: "Keep parked: GaugeMap" }));
+    expect(screen.queryByRole("region", { name: /Turns on/ })).not.toBeInTheDocument();
+    await t.user.click(t.apply());
+    expect(t.onapply.mock.calls[0][0]).toEqual({ sets: [1, 2], on: [], off: ["Flatbed"] });
+  });
+
+  it("says why Apply is off when every mod is kept parked", () => {
+    const t = setup({ initial: { sets: [1], on: [], off: ["GPS", "AutoDrive"] } });
+    expect(t.apply()).toBeDisabled();
+    expect(screen.getByText("You're keeping the mods in the ticked sets parked.")).toBeInTheDocument();
+  });
+
+  it("Show all lists hundreds of mods without rendering every row", async () => {
+    const mods = Array.from({ length: 700 }, (_, i) => `FS25_Mod${String(i).padStart(3, "0")}`);
+    const t = setup({ sets: [set(1, "Big", mods)], initial: { sets: [1], on: [], off: [] }, active: [] });
+    expect(within(t.section(/Turns on/)).getAllByRole("listitem")).toHaveLength(50);
+    await t.user.click(screen.getByRole("button", { name: "Show all 700" }));
+    const rows = within(t.section(/Turns on/)).getAllByRole("listitem");
+    expect(rows.length).toBeLessThan(50);
+    expect(rows[0]).toHaveAttribute("aria-setsize", "700");
+    await t.user.click(screen.getByRole("button", { name: "Keep parked: FS25_Mod000" }));
+    expect(screen.getByRole("heading", { name: /Turns on \(699\)/ })).toBeInTheDocument();
   });
 
   it("offers to save a custom setup before replacing it, and searches the sets", async () => {

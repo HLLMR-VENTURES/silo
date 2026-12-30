@@ -73,7 +73,8 @@
     if (saving) return;
     saving = true;
     try {
-      if (await onnewset?.()) open = false;
+      // Ticks not saved yet: stay open, with the new set listed too, so they aren't lost.
+      if ((await onnewset?.()) && edits.length === 0) open = false;
     } finally {
       saving = false;
     }

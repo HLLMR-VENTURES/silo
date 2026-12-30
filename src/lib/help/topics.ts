@@ -37,7 +37,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: "combine-sets",
     title: "Combine mod sets",
-    body: "Mod sets → My sets → Combine sets turns several sets on together: tick them, check the preview, then Apply. A mod two ticked sets share stays on until you untick both, and Apply parks every mod no ticked set includes. Turning a mod on or parking it by hand is kept as an exception; Follow sets removes it. If your mods change some other way, Silo shows the difference and waits for you to review it. Switching to a single set ends combining.",
+    body: "Mod sets → My sets → Combine sets turns several sets on together: tick them, check the preview, then Apply. A mod two ticked sets share stays on until you untick both, and Apply parks every mod no ticked set includes. Turning a mod on or parking it by hand is kept as an exception; Follow sets removes it. If your mods change some other way, Silo shows the difference and waits for you to review it. Switching to a single set ends combining, and so does Stop combining, which leaves your mods as they are.",
     aliases: ["multiple sets", "several sets", "enable multiple mod sets", "merge", "stack", "modular"],
   },
   {

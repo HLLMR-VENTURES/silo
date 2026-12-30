@@ -9,6 +9,7 @@
   import Button from "../../ui/Button.svelte";
   import EmptyState from "../../ui/EmptyState.svelte";
   import TextField from "../../ui/TextField.svelte";
+  import VirtualList from "../library/VirtualList.svelte";
   import { formatCount, plural } from "../../plural";
   import type { Combination, Loadout } from "../../types";
   import { andList, combinableSets, type SourceSet } from "../../modsets/combine";
@@ -100,7 +101,11 @@
       {
         id: "on",
         heading: "Turns on",
-        rows: r.turnOn.map((t) => ({ techName: t, why: from(t).length ? includedBy(from(t)) : "Turned on by you" })),
+        rows: r.turnOn.map((t) => ({
+          techName: t,
+          why: from(t).length ? includedBy(from(t)) : "Turned on by you",
+          action: { label: "Keep parked", run: () => keepParked(t) },
+        })),
       },
       {
         id: "park",
@@ -158,14 +163,18 @@
           : r!.target.length === 0
             ? userSets.every((s) => !ticked.has(s.id) || s.mods.length === 0)
               ? "The ticked sets are empty. Add mods to them first."
-              : "None of the mods in the ticked sets are in your library."
+              : r!.overridden.length > 0
+                ? "You're keeping the mods in the ticked sets parked."
+                : "None of the mods in the ticked sets are in your library."
             : p.blocked.length > 0
               ? "Some mods have two builds. Fix them in Diagnose → Problems first."
               : ""),
   );
 
-  /** Rows a long list shows before "Show all". */
+  /** Rows a long list shows before "Show all", which then scrolls in a virtualized list. */
   const CAP = 50;
+  /** A row's height in that list, px. */
+  const ROW_HEIGHT = 40;
 
   function toggle(id: number) {
     const next = new Set(ticked);
@@ -180,6 +189,11 @@
   function keepOn(t: string) {
     off = off.filter((x) => x !== t);
     on = [...on.filter((x) => x !== t), t];
+  }
+  function keepParked(t: string) {
+    on = on.filter((x) => x !== t);
+    // Only a mod a ticked set holds needs an exception to stay parked.
+    if (r?.sources.has(t)) off = [...off.filter((x) => x !== t), t];
   }
   function resetExceptions() {
     on = [];
@@ -199,6 +213,20 @@
     }
   }
 </script>
+
+{#snippet cells(row: Row)}
+  <span class="mod" title={title(row.techName)}>{title(row.techName)}</span>
+  <span class="why" title={row.why}>{row.why}</span>
+  {#if row.action}
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={applying}
+      aria-label="{row.action.label}: {title(row.techName)}"
+      onclick={row.action.run}>{row.action.label}</Button
+    >
+  {/if}
+{/snippet}
 
 <Dialog
   bind:open
@@ -264,23 +292,25 @@
               <Button size="sm" variant="ghost" disabled={applying} onclick={resetExceptions}>Reset all exceptions</Button>
             {/if}
           </div>
-          <ul class="rows">
-            {#each all ? s.rows : s.rows.slice(0, CAP) as row (row.techName)}
-              <li>
-                <span class="mod">{title(row.techName)}</span>
-                <span class="why">{row.why}</span>
-                {#if row.action}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={applying}
-                    aria-label="{row.action.label}: {title(row.techName)}"
-                    onclick={row.action.run}>{row.action.label}</Button
-                  >
-                {/if}
-              </li>
-            {/each}
-          </ul>
+          {#if all && s.rows.length > CAP}
+            <div class="long">
+              <VirtualList
+                items={s.rows}
+                getKey={(row) => row.techName}
+                rowHeight={ROW_HEIGHT}
+                label={s.heading}
+                itemLabel={(row) => `${title(row.techName)}, ${row.why}`}
+              >
+                {#snippet row(row)}<div class="row">{@render cells(row)}</div>{/snippet}
+              </VirtualList>
+            </div>
+          {:else}
+            <ul class="rows">
+              {#each s.rows.slice(0, CAP) as row (row.techName)}
+                <li class="row">{@render cells(row)}</li>
+              {/each}
+            </ul>
+          {/if}
           {#if !all && s.rows.length > CAP}
             <Button size="sm" variant="ghost" onclick={() => (showAll = new Set(showAll).add(s.id))}
               >Show all {formatCount(s.rows.length)}</Button
@@ -402,7 +432,7 @@
     font-size: var(--fs-sm);
     font-weight: 600;
   }
-  .rows li {
+  .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -411,9 +441,33 @@
     border-bottom: 1px solid var(--border);
     font-size: var(--fs-sm);
   }
-  .rows .why {
+  .row .why {
     margin-left: auto;
     text-align: right;
+  }
+  /* Rows here have one height, so long text is cut short instead of wrapping. */
+  .long {
+    height: 22rem;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  .long .row {
+    flex-wrap: nowrap;
+    height: 100%;
+    padding: 0 var(--sp-2);
+  }
+  .long .mod,
+  .long .why {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .long .mod {
+    flex: 0 1 auto;
+  }
+  .long .why {
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .sr-only {
     position: absolute;

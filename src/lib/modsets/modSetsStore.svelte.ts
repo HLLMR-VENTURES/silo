@@ -160,6 +160,8 @@ export interface ModSets {
   membershipNote(edits: MembershipEdit[]): string;
   /** Apply a previewed draft in one switch, with a "Before …" snapshot and Undo. */
   applyCombination(draft: Combination, key: string): Promise<CombineResult>;
+  /** Stop combining, leaving the mods as they are ("Custom"), with Undo. */
+  stopCombining(): Promise<void>;
   /** Record a change made by hand while combined. Null when the combination is unaffected. */
   noteManual(previous: readonly string[], expected: readonly string[]): ManualNote | null;
   /** Drop the manual change to one mod, turning it on or parking it to match the sets. */
@@ -264,13 +266,35 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     });
   }
 
+  /** No longer combining, with the mods left as they are: "Custom". */
+  const DETACHED: Combination = { sets: [], on: [], off: [] };
+
+  /** A combination ticks a set that no longer exists. */
+  function setGone(c: Combination | null): boolean {
+    if (!c || !setsRead) return false;
+    const have = new Set(sets.map((s) => s.id));
+    return !c.sets.every((id) => have.has(id));
+  }
+
+  /**
+   * After a switch: every mod of `target` that's in the library is on, and nothing else is but
+   * mods Silo can't park. (A mod missing from the library may still be listed as active.)
+   */
+  function reached(target: readonly string[]): boolean {
+    const want = new Set(target);
+    const active = deps.active();
+    const library = deps.library();
+    const pin = pinned();
+    return (
+      target.every((t) => active.has(t) || (library && !library.has(t))) &&
+      [...active].every((t) => want.has(t) || pin.has(t))
+    );
+  }
+
   /** A ticked set that no longer exists: leave the files alone and drop to "Custom". */
   async function detachIfSetGone() {
-    const c = combining();
-    if (!c || !setsRead || !deps.combine) return;
-    const have = new Set(sets.map((s) => s.id));
-    if (c.sets.every((id) => have.has(id))) return;
-    if (await deps.combine.store.save({ sets: [], on: [], off: [] }))
+    if (!deps.combine || !setGone(combining())) return;
+    if (await deps.combine.store.save(DETACHED))
       toast({
         message: "A set you were combining no longer exists. Your mods are unchanged and now Custom.",
         tone: "warn",
@@ -284,7 +308,8 @@ export function createModSets(deps: ModSetsDeps): ModSets {
 
   /**
    * The Undo of a change that also changed the combination: refused once it changed again, and
-   * puts the old one (and the set you were on) back after the mods.
+   * puts the old one (and the set you were on) back after the mods. When a set the old one ticked
+   * was deleted meanwhile, the mods come back as "Custom" instead.
    */
   function combinationUndo(before: Combination | null, lastBefore: LastApplied | null) {
     const store = deps.combine!.store;
@@ -292,12 +317,19 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     const root = store.root;
     return {
       blocked: () =>
-        store.root === root && sameCombination(store.value, after)
+        // (Still, or back at, `before`: its save failed, so there's only the mods to put back.)
+        store.root === root && (sameCombination(store.value, after) || sameCombination(store.value, before))
           ? null
           : "Can't undo: your combined sets changed since.",
       restore: async () => {
-        await store.save(before);
+        const gone = setGone(before);
+        await store.save(gone ? DETACHED : before);
         setLast(lastBefore);
+        if (gone)
+          toast({
+            message: "A set you were combining was deleted since, so your mods are now Custom.",
+            tone: "warn",
+          });
       },
     };
   }
@@ -372,11 +404,14 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     }
 
     const previous = [...deps.active()];
-    const clean = await deps.setActiveSetTo(r.target, `Combining ${name}`);
-    if (clean === null) return "refused";
+    const applied = await deps.setActiveSetTo(r.target, `Combining ${name}`);
+    if (applied === null) return "refused";
+    // Unzipped folder mods stay on, as the preview said: that's no problem to report.
+    const clean = applied || reached(r.target);
     const left = [...deps.active()];
     // The combination first, so nothing compares the new mods with the old one.
-    if (await c.store.save(next)) setLast(null);
+    const kept = await c.store.save(next);
+    if (kept) setLast(null);
     const undo = combinationUndo(before, lastBefore);
     try {
       // Saved even with nothing active before: there's always a state to switch back to.
@@ -386,8 +421,12 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     }
     await reload();
     deps.undo.offer({
-      message: clean ? `Combined ${name}.` : `Combining ${name} finished with problems.`,
-      tone: clean ? "neutral" : "warn",
+      message: !kept
+        ? `Your mods changed, but combining ${name} wasn't saved.`
+        : clean
+          ? `Combined ${name}.`
+          : `Combining ${name} finished with problems.`,
+      tone: clean && kept ? "neutral" : "warn",
       previous,
       expected: left,
       ...undo,
@@ -428,8 +467,24 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     if (clean === null) return;
     const expected = [...deps.active()];
     const lastBefore = last;
-    await deps.combine.store.save(next);
-    deps.undo.offer({ message, previous, expected, ...combinationUndo(c, lastBefore) });
+    // It couldn't be turned on or parked: it doesn't follow the sets, so the exception stays.
+    const followed = deps.active().has(techName) === want;
+    const saved = followed && (await deps.combine.store.save(next));
+    deps.undo.offer({
+      message: clean && saved ? message : switchMessage([deps.title(techName)], want, false),
+      tone: clean && saved ? "neutral" : "warn",
+      previous,
+      expected,
+      ...(saved ? combinationUndo(c, lastBefore) : {}),
+    });
+  }
+
+  async function stopCombining() {
+    const c = combining();
+    if (!c || !deps.combine || deps.editRefused()) return;
+    const lastBefore = last;
+    if (await deps.combine.store.save(DETACHED))
+      offerCombinationUndo("Stopped combining sets. Your mods are unchanged.", c, lastBefore);
   }
 
   function combinedState(): CombinedState | null {
@@ -515,9 +570,10 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     // What the switch left (mods Silo couldn't park stay on), so Undo's staleness check holds.
     // Kept now: a scan landing during the saves below could bring changes made since.
     const left = [...deps.active()];
-    // Switching to one set ends Combine mode and its manual changes, once the switch got there.
+    // Switching to one set ends Combine mode and its manual changes, once the switch got there
+    // (apart from mods Silo can't park, which stay on whatever is switched to).
     let comboUndo: Partial<SwitchUndoOffer> = {};
-    if (comboBefore && clean && (await deps.combine!.store.save(null)))
+    if (comboBefore && (clean || reached(mods)) && (await deps.combine!.store.save(null)))
       comboUndo = combinationUndo(comboBefore, lastBefore);
     let snapshotId: number | null = null;
     if (previous.length > 0) {
@@ -543,6 +599,16 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     });
   }
 
+  /**
+   * A switch has nothing to do. While sets are combined, mods Silo can't park don't count: they'd
+   * stay on anyway, and mustn't keep you from leaving Combine mode.
+   */
+  function alreadyOn(diff: ActiveSetDiff): boolean {
+    if (diff.on.length > 0) return false;
+    const pin = saved() ? pinned() : new Set<string>();
+    return diff.off.every((t) => pin.has(t));
+  }
+
   /** A switch to mods that are already on: still ends Combine mode, with Undo. */
   async function leaveCombination(message: string, lastBefore: LastApplied | null): Promise<boolean> {
     const before = saved();
@@ -556,7 +622,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     if (!(await deps.settle())) return;
     const library = deps.library();
     const diff = activeSetDiff([...deps.active()], set.mods, library);
-    if (diff.on.length + diff.off.length === 0) {
+    if (alreadyOn(diff)) {
       const lastBefore = last;
       setLast(afterSwitch(last, set, null, currentState()));
       if (!(await leaveCombination(`Already using ${set.name}. Stopped combining sets.`, lastBefore)))
@@ -580,12 +646,17 @@ export function createModSets(deps: ModSetsDeps): ModSets {
 
   /**
    * After a set was replaced, offer to put its previous mods back.
+   * @param message what was saved
    * @param prev the set as it was
    * @param written the mods it was replaced with; Undo refuses if it changed again since
    */
-  function offerReplaceUndo(prev: { id: number; name: string; mods: string[] }, written: string[]) {
+  function offerReplaceUndo(
+    message: string,
+    prev: { id: number; name: string; mods: string[] },
+    written: string[],
+  ) {
     toast({
-      message: `Saved your current mods to ${prev.name}.`,
+      message,
       action: {
         label: "Undo",
         run: async () => {
@@ -635,12 +706,14 @@ export function createModSets(deps: ModSetsDeps): ModSets {
   /**
    * Save `mods` under a name the user gave (a duplicate name they accepted replaces that set).
    * @param created what to say for a new set
+   * @param replaced what to say when it replaced a set, given that set's name
    * @param onSaved told which set holds the mods now
    */
   async function writeSet(
     name: string,
     mods: string[],
     created: string,
+    replaced: (name: string) => string,
     onSaved: (set: { id: number; name: string }) => void,
   ): Promise<boolean> {
     const existing = findLoadoutByName(name, userSets());
@@ -650,7 +723,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
         await saveLoadout(existing.id, existing.name, mods);
         onSaved(existing);
         await reload();
-        offerReplaceUndo(prev, mods);
+        offerReplaceUndo(replaced(prev.name), prev, mods);
       } else {
         const id = await saveLoadout(null, name, mods);
         onSaved({ id, name });
@@ -666,12 +739,14 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     }
   }
 
+  const savedCurrentTo = (name: string) => `Saved your current mods to ${name}.`;
+
   async function saveCurrent() {
     if (deps.editRefused()) return;
     const name = await askSetName("Save current mods as a set");
     if (name === null || deps.editRefused()) return;
     const current = [...deps.active()];
-    await writeSet(name, current, `Saved your ${modsCount(current.length)} as ${name}.`, nowOn);
+    await writeSet(name, current, `Saved your ${modsCount(current.length)} as ${name}.`, savedCurrentTo, nowOn);
   }
 
   async function saveSelectionAsSet(techNames: string[]): Promise<boolean> {
@@ -680,7 +755,13 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     if (name === null || deps.editRefused()) return false;
     const mods = [...new Set(techNames)];
     // Nothing is turned on, so which set you're on doesn't change.
-    return writeSet(name, mods, `Saved ${modsCount(mods.length)} as ${name}. No mods were turned on.`, () => {});
+    return writeSet(
+      name,
+      mods,
+      `Saved ${modsCount(mods.length)} as ${name}. No mods were turned on.`,
+      (existing) => `Replaced ${existing} with the ${modsCount(mods.length)} you selected. No mods were turned on.`,
+      () => {},
+    );
   }
 
   async function createEmptySet() {
@@ -740,7 +821,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
       await saveLoadout(set.id, set.name, current);
       nowOn(set);
       await reload();
-      offerReplaceUndo(prev, current);
+      offerReplaceUndo(savedCurrentTo(prev.name), prev, current);
     } catch (e) {
       reportError(e, "Saving the set");
       // The set may be gone (deleted, or pruned): show the list as it is now.
@@ -771,7 +852,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
       await deleteLoadout(set.id);
       if (wasLast) setLast(null);
       if (combined) {
-        await deps.combine!.store.save({ sets: [], on: [], off: [] });
+        await deps.combine!.store.save(DETACHED);
         setLast(null);
       }
       await reload();
@@ -834,7 +915,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
       return { id, name: s.name, kind: "user" as const };
     };
     const diff = activeSetDiff([...deps.active()], target, library);
-    if (diff.on.length + diff.off.length === 0) {
+    if (alreadyOn(diff)) {
       try {
         const t = await saveSet();
         const lastBefore = last;
@@ -1025,5 +1106,6 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     applyCombination,
     noteManual,
     followSets,
+    stopCombining,
   };
 }
