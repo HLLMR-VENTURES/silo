@@ -11,7 +11,8 @@
 //! * the map's list: the base game's, or the map's own when its `map.xml` points
 //!   `<densityMapHeightTypes filename>` at a file inside the map (treated as replacing the base
 //!   list, the way the base maps point at `$data/maps/maps_densityMapHeightTypes.xml`): exact;
-//!   plus the base crops' types, which only some maps load: an estimate;
+//!   plus the base crops' types, which only some maps load: an estimate. A map can also set its
+//!   channels in the list its modDesc declares (#511, see [`evaluate`]);
 //! * mods that declare `<densityMapHeightTypes filename>` in modDesc: exact;
 //! * mods that register the same XML from Lua (SoilFertilizer, AdvancedSilageTypes and others):
 //!   an estimate, from any `*heightType*.xml` in the zip;
@@ -618,6 +619,9 @@ pub struct ModTypes {
     pub estimate: Vec<String>,
     /// Lists under `mod_support/<dir>/`: estimates only where `<dir>` loads (#385).
     pub scoped: Scoped,
+    /// The declared list's `numChannels`, when it sets one. Counts only for the map (see
+    /// [`evaluate`]).
+    pub channels: Option<u32>,
 }
 
 impl ModTypes {
@@ -705,21 +709,23 @@ pub fn mod_types(
     candidates: &dyn Fn() -> Vec<String>,
 ) -> Option<ModTypes> {
     let declared = md.height_types_file.as_deref();
-    let exact = declared
+    let (exact, channels) = declared
         .and_then(read)
-        .map(|b| parse_list(&b).0)
+        .map(|b| parse_list(&b))
         .unwrap_or_default();
     let (estimate, scoped) = if !md.is_map && exact.len() < MAX_LIST_NAMES {
         read_estimates(&exact, declared, candidates(), read, |b| parse_list(b).0)
     } else {
         Default::default()
     };
-    (!exact.is_empty() || !estimate.is_empty() || !scoped.is_empty()).then(|| ModTypes {
+    let any = !exact.is_empty() || !estimate.is_empty() || !scoped.is_empty();
+    (any || channels.is_some()).then(|| ModTypes {
         label: label.into(),
         tech_name: tech_name.into(),
         exact,
         estimate,
         scoped,
+        channels,
     })
 }
 
@@ -738,6 +744,9 @@ pub struct Budget {
     pub list_unsure: bool,
     /// Whether `cap` is a guess (the map's list couldn't be read).
     pub cap_unsure: bool,
+    /// Set when this budget covers only the mods that load before the map raises the limit: the
+    /// cap it raises it to.
+    pub raised_to: Option<usize>,
     /// Installed DLCs that turn themselves off without their slots.
     pub at_risk: Vec<String>,
     /// Slots counted from the map list and modDesc-declared mod lists only.
@@ -750,7 +759,50 @@ pub struct Budget {
 
 /// Count one map's slots. Mods' map-specific lists (`scoped`) don't count here: [`worst`] adds
 /// the ones for each map. Pure.
+///
+/// The map can raise the limit from the list its modDesc declares (#511). Measured in-game (FS25
+/// 1.26): a list's `numChannels` raises the limit from there on and never lowers it, and modDesc
+/// lists load in reverse name order with the DLCs last. So mods named after the map still share
+/// the old limit; when they don't fit in it, the budget is theirs alone. Any mod's list raises the
+/// limit the same way, but only the map's ground has the bits for more types, so other mods'
+/// channels don't count.
 pub fn evaluate(game: &GameData, map: Option<&MapTypes>, mods: &[ModTypes]) -> Budget {
+    let mut budget = evaluate_at_once(game, map, mods);
+    let Some((map, extra)) = map.and_then(|m| Some((m, m.extra.as_ref()?))) else {
+        return budget;
+    };
+    let raised = extra.channels.map_or(0, cap_for);
+    if raised <= budget.cap {
+        return budget;
+    }
+    let map_name = extra.tech_name.to_lowercase();
+    let earlier: Vec<ModTypes> = mods
+        .iter()
+        .filter(|m| m.tech_name.to_lowercase() > map_name)
+        .cloned()
+        .collect();
+    let game = GameData {
+        dlc: vec![],
+        at_risk: vec![],
+        ..game.clone()
+    };
+    let map = MapTypes {
+        extra: None,
+        ..map.clone()
+    };
+    let before = evaluate_at_once(&game, Some(&map), &earlier);
+    if before.total > before.cap {
+        return Budget {
+            raised_to: Some(raised),
+            ..before
+        };
+    }
+    budget.cap = raised;
+    budget
+}
+
+/// [`evaluate`] with one limit throughout: the one the map's own list sets. Pure.
+fn evaluate_at_once(game: &GameData, map: Option<&MapTypes>, mods: &[ModTypes]) -> Budget {
     let (base, unsure, channels, cap_unsure) = match map.map(|m| &m.list) {
         None | Some(MapList::Base) => (game.base.clone(), vec![], game.base_channels, false),
         Some(MapList::Own {
@@ -816,6 +868,7 @@ pub fn evaluate(game: &GameData, map: Option<&MapTypes>, mods: &[ModTypes]) -> B
         crops_estimated,
         list_unsure,
         cap_unsure,
+        raised_to: None,
         at_risk: game.at_risk.clone(),
         exact_total: exact.len(),
         total: all.len(),
@@ -891,10 +944,16 @@ pub fn explain(b: &Budget) -> String {
         .take(5)
         .map(|(l, _, n, _)| format!("{l} ({n})"))
         .collect();
-    let mut s = format!(
-        "{on} room for {} ground-pile types, the materials you can tip onto the ground. The base game uses {}, your installed DLCs {}, and your active mods {} more: {} in all.",
-        b.cap, b.base, b.dlc, mod_slots, b.total
-    );
+    let mut s = match (&b.map, b.raised_to) {
+        (Some(map), Some(to)) => format!(
+            "{map} raises the limit from {} ground-pile types, the materials you can tip onto the ground, to {to}. But mods load in reverse name order, so the ones named after the map load before it and only get the {}. The base game uses {}, and those mods {mod_slots} more: {} in all.",
+            b.cap, b.cap, b.base, b.total
+        ),
+        _ => format!(
+            "{on} room for {} ground-pile types, the materials you can tip onto the ground. The base game uses {}, your installed DLCs {}, and your active mods {} more: {} in all.",
+            b.cap, b.base, b.dlc, mod_slots, b.total
+        ),
+    };
     let risk = b.at_risk.join(" and ");
     if b.total > b.cap {
         s.push_str(" If that's what loads, the game rejects the ones that don't fit");
@@ -941,8 +1000,13 @@ pub fn explain(b: &Budget) -> String {
         s.push_str(&format!(" Some counts are estimates: {}.", why.join("; ")));
     }
     if b.total > b.cap {
+        let which = if b.raised_to.is_some() {
+            "some of those mods"
+        } else {
+            "mods"
+        };
         s.push_str(&format!(
-            " Turn off mods until you're at {} or fewer.",
+            " Turn off {which} until you're at {} or fewer.",
             b.cap
         ));
     }
@@ -983,6 +1047,20 @@ mod tests {
             exact,
             estimate,
             scoped: vec![],
+            channels: None,
+        }
+    }
+
+    /// A map on the base game's list whose modDesc declares its own on top, with `channels`.
+    fn wide_map(channels: Option<u32>, types: usize) -> MapTypes {
+        MapTypes {
+            label: "Mountains".into(),
+            keys: vec![],
+            list: MapList::Base,
+            extra: Some(ModTypes {
+                channels,
+                ..mm("Mountains", many("M", types), true)
+            }),
         }
     }
 
@@ -1221,6 +1299,77 @@ mod tests {
         assert_eq!((b.base, b.cap, b.total), (40, 127, 71));
         assert_eq!(severity(&b), None);
         assert_eq!(b.map.as_deref(), Some("Big Valley"));
+    }
+
+    /// #511: a map can raise the limit from the list its modDesc declares, not only from the one
+    /// its map.xml names (in-game, FS25 1.26: 77 types load with `numChannels="8"`).
+    #[test]
+    fn a_maps_moddesc_list_raises_the_limit() {
+        let g = game(51, &["HAY_PELLETS", "STRAW_PELLETS"]);
+        let b = evaluate(&g, Some(&wide_map(Some(8), 16)), &[]);
+        assert_eq!((b.cap, b.total), (255, 69));
+        assert_eq!(severity(&b), None);
+        // Without the channels the same map is over.
+        let b = evaluate(&g, Some(&wide_map(None, 16)), &[]);
+        assert_eq!((b.cap, b.total), (63, 69));
+        assert_eq!(severity(&b), Some("critical"));
+    }
+
+    /// Lists only ever raise the limit: one with fewer channels leaves it alone (in-game).
+    #[test]
+    fn a_moddesc_list_never_lowers_the_limit() {
+        let mut map = wide_map(Some(6), 1);
+        map.list = MapList::Own {
+            names: many("BASE", 48),
+            unsure: vec![],
+            channels: 7,
+        };
+        assert_eq!(evaluate(&game(48, &[]), Some(&map), &[]).cap, 127);
+        let map = wide_map(Some(4), 1);
+        assert_eq!(evaluate(&game(48, &[]), Some(&map), &[]).cap, 63);
+    }
+
+    /// An ordinary mod's channels don't count: the map's ground has no room for the extra types.
+    #[test]
+    fn only_the_map_raises_the_limit() {
+        let wide = ModTypes {
+            channels: Some(8),
+            ..mm("Fills", many("F", 20), true)
+        };
+        let b = evaluate(&game(48, &[]), None, &[wide]);
+        assert_eq!((b.cap, severity(&b)), (63, Some("critical")));
+    }
+
+    /// Mods load in reverse name order, so the ones named after the map register before it raises
+    /// the limit, and the game rejects what doesn't fit in the old one (in-game, FS25 1.26).
+    #[test]
+    fn mods_that_load_before_the_map_get_the_old_limit() {
+        let g = GameData {
+            at_risk: vec!["Straw Harvest".into()],
+            ..game(48, &["D1", "D2"])
+        };
+        let map = wide_map(Some(8), 16);
+        let after = evaluate(&g, Some(&map), &[mm("Alfalfa", many("A", 20), true)]);
+        assert_eq!((after.cap, after.total), (255, 86));
+        assert_eq!(severity(&after), None);
+
+        let mods = [
+            mm("Alfalfa", many("A", 20), true),
+            mm("Zucchini", many("Z", 20), true),
+        ];
+        let before = evaluate(&g, Some(&map), &mods);
+        assert_eq!((before.cap, before.total), (63, 68));
+        assert_eq!(severity(&before), Some("critical"));
+        let text = explain(&before);
+        assert!(
+            text.contains("Mountains raises the limit from 63 ground-pile types"),
+            "{text}"
+        );
+        assert!(text.contains("to 255"), "{text}");
+        assert!(text.contains("Zucchini (20)"), "{text}");
+        // Neither the mods that load later nor the DLCs are squeezed out.
+        assert!(!text.contains("Alfalfa"), "{text}");
+        assert!(!text.contains("Straw Harvest"), "{text}");
     }
 
     #[test]
