@@ -22,6 +22,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it to or remove it from sets. **Mod sets** beside Filters shows the mods in any ticked set, or in
   none.
 
+### Fixed
+
+- Mods that add the same brand are now a **Note** in **Diagnose → Conflicts**, not a **Problem** or
+  **Review**. The game keeps the first one and every mod's items still show under that brand; at
+  most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
+
+### Security
+
+- `zbus` and `zvariant`, which Silo uses on Linux to open links and to keep to one running copy,
+  are updated to 5.19.2 and 5.15.2 for three advisories:
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724),
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). Another program on the
+  same computer could have cut Silo off from the desktop's message bus or used up its memory.
+  Windows and macOS builds don't include either library. (#508)
+
 ## [1.0.10] - 2026-12-22
 
 ### Added
