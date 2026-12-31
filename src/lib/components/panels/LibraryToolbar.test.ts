@@ -108,3 +108,27 @@ describe("LibraryToolbar", () => {
     expect(box).not.toBeChecked();
   });
 });
+
+describe("LibraryToolbar: Mod sets", () => {
+  const sets = [
+    { id: 1, name: "Base", count: 2 },
+    { id: 2, name: "Trucks", count: 5 },
+  ];
+
+  it("has no picker until a set exists", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: /Mod sets/ })).toBeNull();
+  });
+
+  it("ticks several sets and In no set", async () => {
+    const { user, onchange } = setup({ ...NO_FILTERS, sets: [1] }, { sets, noSetCount: 7 });
+    await user.click(screen.getByRole("button", { name: "Mod sets (1)" }));
+    expect(screen.getByRole("checkbox", { name: /Base/ })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: /Trucks 5/ }));
+    expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, sets: [1, 2] });
+    await user.click(screen.getByRole("checkbox", { name: /In no set 7/ }));
+    expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, sets: [1, "none"] });
+    await user.click(screen.getByRole("checkbox", { name: /Base/ }));
+    expect(onchange).toHaveBeenLastCalledWith({ ...NO_FILTERS, sets: [] });
+  });
+});

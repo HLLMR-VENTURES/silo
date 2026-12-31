@@ -9,6 +9,7 @@
   import type { Loadout } from "../../types";
   import { formatCount, plural } from "../../plural";
   import { compareSet, shortDate, sortSets, type ActiveSetState } from "../../modsets/modSets";
+  import type { CombinedState } from "../../modsets/modSetsStore.svelte";
   import type { Snippet } from "svelte";
 
   interface Props {
@@ -25,8 +26,17 @@
     onShare: (name: string, mods: string[]) => void;
     onSaveCurrent: () => void;
     onOpenShared: () => void;
+    /** Create a set with no mods. Left out, the button isn't shown. */
+    onNewEmpty?: () => void;
     /** Below the table (your shared links). */
     after?: Snippet;
+    /** Open the Combine sets checklist. Left out, the button isn't shown. */
+    onCombine?: () => void;
+    /** Stop combining and leave the mods as they are. Left out, the button isn't shown. */
+    onStopCombining?: () => void;
+    /** The combined sets the mods are on, and their ids. */
+    combined?: CombinedState | null;
+    combinedIds?: readonly number[];
   }
 
   let {
@@ -41,8 +51,25 @@
     onShare,
     onSaveCurrent,
     onOpenShared,
+    onNewEmpty,
     after,
+    onCombine,
+    onStopCombining,
+    combined = null,
+    combinedIds = [],
   }: Props = $props();
+
+  const combining = $derived(combinedIds.length > 0);
+  const driftCounts = $derived.by(() => {
+    const d = combined?.drift;
+    if (!d) return "";
+    return [
+      d.extra.length > 0 ? `${formatCount(d.extra.length)} on that it doesn't include` : "",
+      d.lacking.length > 0 ? `${formatCount(d.lacking.length)} off that it includes` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  });
 
   const rows = $derived(
     sortSets(sets).map((set) => {
@@ -61,9 +88,11 @@
         { id: "share", label: "Share…", icon: "share" },
         { id: "delete", label: "Delete", icon: "close", danger: true, disabled: lock, separatorBefore: true },
       ];
+    // A combined set isn't overwritten with the whole combination.
+    const held = combinedIds.includes(set.id);
     return [
-      { id: "update", label: "Update from current mods", icon: "rescan", disabled: lock || active.size === 0 },
-      { id: "share", label: "Share…", icon: "share" },
+      { id: "update", label: "Update from current mods", icon: "rescan", disabled: lock || held || active.size === 0 },
+      { id: "share", label: "Share…", icon: "share", disabled: set.mods.length === 0 },
       { id: "delete", label: "Delete", icon: "close", danger: true, disabled: lock, separatorBefore: true },
     ];
   }
@@ -83,6 +112,17 @@
       title={lockReason || (active.size === 0 ? "Turn on some mods first" : undefined)}
       onclick={onSaveCurrent}>Save current mods as a set</Button
     >
+    {#if onNewEmpty}
+      <Button icon="modSets" disabled={!!lockReason} title={lockReason || undefined} onclick={onNewEmpty}
+        >New empty set</Button
+      >
+    {/if}
+    {#if onCombine}
+      {@const none = !sets.some((s) => s.kind === "user")}
+      <Button icon="modSets" disabled={none} title={none ? "Save a set first" : undefined} onclick={onCombine}
+        >Combine sets…</Button
+      >
+    {/if}
     <Button icon="share" disabled={active.size === 0} onclick={() => onShare("My mods", [...active])}
       >Share my active mods</Button
     >
@@ -91,7 +131,31 @@
 
   <!-- Always in the page, so the change is announced when the banner's text appears. -->
   <div role="status" class="custom-region">
-    {#if state.kind === "custom" && currentSet}
+    {#if combining && combined}
+      <div class="custom">
+        <span class="tnum"
+          >Combined: <strong>{combined.line}</strong>{#if driftCounts}. Your mods differ from it: {driftCounts}. Nothing
+            changes until you review it.{/if}</span
+        >
+        <Button size="sm" onclick={() => onCombine?.()}>{driftCounts ? "Review" : "Adjust"}</Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!!lockReason || active.size === 0}
+          title={lockReason || undefined}
+          onclick={onSaveCurrent}>Save as new</Button
+        >
+        {#if onStopCombining}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!!lockReason}
+            title={lockReason || "Leaves your mods as they are"}
+            onclick={onStopCombining}>Stop combining</Button
+          >
+        {/if}
+      </div>
+    {:else if state.kind === "custom" && currentSet}
       <div class="custom">
         <span
           >Your active mods have {formatCount(state.changes)}
@@ -117,7 +181,7 @@
     <EmptyState
       icon="modSets"
       title="No mod sets yet"
-      body="Turn on the mods you want, then save them as a set. Switching between sets later shows what changes and can be undone."
+      body="Turn on the mods you want, then save them as a set. Or create an empty set and add mods to it from the Library. Switching between sets later shows what changes and can be undone."
       level={3}
     />
   {:else}
@@ -134,24 +198,32 @@
       <tbody>
         {#each rows as { set, cmp, missing } (set.id)}
           {@const isActive = state.kind === "set" && state.id === set.id}
+          <!-- A set of yours with nothing in it yet: there's nothing to compare or switch to. -->
+          {@const unfilled = set.kind === "user" && set.mods.length === 0}
           <tr class:active={isActive} class:auto={set.kind === "auto"}>
             <th scope="row" class="name">
               <span class="title">{set.name}</span>
               {#if isActive}<Badge tone="success" icon="ok">Active</Badge>{/if}
+              {#if combinedIds.includes(set.id)}<Badge tone="success" icon="ok">Combined</Badge>{/if}
               {#if set.kind === "auto"}
                 <span class="meta">Automatic{set.createdAt ? ` · ${shortDate(set.createdAt)}` : ""}</span>
               {/if}
             </th>
             <td class="num tnum">{formatCount(set.mods.length)}</td>
             <td>
-              <span class="cmp tnum" class:same={cmp.same} aria-hidden="true">{cmp.text}</span>
-              <span class="sr-only">{cmp.label}</span>
-              {#if missing > 0}
-                <span class="meta">{formatCount(missing)} not in your library</span>
+              {#if unfilled}
+                <span class="cmp same">Empty. In the Library, select mods, then Mod sets…</span>
+              {:else}
+                <span class="cmp tnum" class:same={cmp.same} aria-hidden="true">{cmp.text}</span>
+                <span class="sr-only">{cmp.label}</span>
+                {#if missing > 0}
+                  <span class="meta">{formatCount(missing)} not in your library</span>
+                {/if}
               {/if}
             </td>
             <td class="actions">
-              {#if !cmp.same}
+              <!-- Combined: switching to one set ends it, even when the mods already match. -->
+              {#if !unfilled && (!cmp.same || combining)}
                 <Button size="sm" onclick={() => onSwitch(set)}
                   >{set.kind === "auto" ? "Switch back" : "Switch to this set"}</Button
                 >

@@ -36,9 +36,27 @@
     lockReason?: string;
     /** Save the edits; resolves false when nothing was saved (the dialog stays open). */
     onsave: (edits: MembershipEdit[]) => Promise<boolean>;
+    /** "New set from selection": save the chosen mods as a set, turning nothing on. Resolves false
+     *  when nothing was saved. Left out, the button isn't shown. */
+    onnewset?: () => Promise<boolean>;
+    /** Ids of the sets being combined. */
+    combinedIds?: readonly number[];
+    /** What saving these edits also does to the combined sets, or "". */
+    combinedNote?: (edits: MembershipEdit[]) => string;
   }
 
-  let { open = $bindable(false), mods, sets, currentId, active, lockReason = "", onsave }: Props = $props();
+  let {
+    open = $bindable(false),
+    mods,
+    sets,
+    currentId,
+    active,
+    lockReason = "",
+    onsave,
+    onnewset,
+    combinedIds = [],
+    combinedNote,
+  }: Props = $props();
 
   const uid = $props.id();
   const techNames = $derived(mods.map((m) => m.techName));
@@ -49,6 +67,18 @@
 
   const stateOf = (r: MembershipRow) => chosen.get(r.set.id) ?? r.initial;
   const edits = $derived(membershipEdits(rows, techNames, chosen));
+  const netNote = $derived(combinedNote?.(edits) ?? "");
+
+  async function newSet() {
+    if (saving) return;
+    saving = true;
+    try {
+      // Ticks not saved yet: stay open, with the new set listed too, so they aren't lost.
+      if ((await onnewset?.()) && edits.length === 0) open = false;
+    } finally {
+      saving = false;
+    }
+  }
   const allUnticked = $derived(rows.every((r) => stateOf(r) === "none"));
   const allTicked = $derived(rows.every((r) => stateOf(r) === "all"));
 
@@ -100,7 +130,9 @@
     <EmptyState
       icon="modSets"
       title="No mod sets yet"
-      body="Save your mods as a set on the Mod sets page, then add mods to it from here."
+      body={onnewset
+        ? "Use New set from selection to save these mods as your first set. Nothing is turned on."
+        : "Save your mods as a set on the Mod sets page, then add mods to it from here."}
       level={3}
     />
   {:else}
@@ -121,6 +153,7 @@
               />
               <span class="name">{r.set.name}</span>
               {#if isCurrent}<Badge tone="success" icon="ok">Active</Badge>{/if}
+              {#if combinedIds.includes(r.set.id)}<Badge tone="success" icon="ok">Combined</Badge>{/if}
               <span class="count tnum"
                 >{formatCount(r.set.mods.length)} {plural(r.set.mods.length, { one: "mod", other: "mods" })}</span
               >
@@ -130,12 +163,18 @@
         {/each}
       </ul>
     </fieldset>
+    {#if netNote}<p class="net" role="status">{netNote}</p>{/if}
   {/if}
 
   {#snippet footer()}
     {#if rows.length > 0}
       <Button variant="ghost" disabled={allTicked || saving} onclick={tickAll}>Tick all</Button>
       <Button variant="ghost" class="membership-untick" disabled={allUnticked || saving} onclick={untickAll}>Untick all</Button>
+    {/if}
+    {#if onnewset}
+      <Button icon="modSets" disabled={saving || !!lockReason} title={lockReason || undefined} onclick={newSet}
+        >New set from selection</Button
+      >
     {/if}
     <Button onclick={() => (open = false)}>Cancel</Button>
     <Button
@@ -200,6 +239,10 @@
     padding-left: calc(1rem + var(--sp-2));
     color: var(--muted);
     font-size: var(--fs-xs);
+  }
+  .net {
+    margin: var(--sp-3) 0 0;
+    font-size: var(--fs-sm);
   }
   /* Tick all and Untick all sit on the left, away from Save. */
   :global(.membership-untick) {

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mod sets → My sets → Combine sets** turns several saved sets on together: tick Base, Trucks
+  and Gauge, say, and swap Gauge for Panhandle later. A preview shows what turns on and what gets
+  parked before anything changes, a mod two ticked sets share stays on until you untick both, and
+  Undo puts back the mods and the ticks. Mods you turn on or park by hand while combining are kept
+  as exceptions you can see and remove. **Stop combining** ends it and leaves your mods as they are.
+- **Library → Mod sets… → New set from selection** saves the selected mods as a set without turning
+  any of them on.
+- **Mod sets → My sets → New empty set** creates a named set with no mods, to add to later from the
+  Library. Nothing is turned on or parked.
+- **Library: a Mod sets column and filter.** Each mod shows the saved sets it's in; click that to add
+  it to or remove it from sets. **Mod sets** beside Filters shows the mods in any ticked set, or in
+  none.
+
+### Fixed
+
+- Mods that add the same brand are now a **Note** in **Diagnose → Conflicts**, not a **Problem** or
+  **Review**. The game keeps the first one and every mod's items still show under that brand; at
+  most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
+- When Silo can't read your saved mod sets, it says so instead of showing none, or a set with no
+  mods.
+- **Conflicts** no longer warns about the 63 ground-pile types on a map that raises that limit from
+  its `modDesc.xml`, such as Porcupine Mountains Michigan with room for 255. Mods that load before
+  such a map still get only 63, so Silo now checks those on their own. Reported by Nammurg. (#511)
+
+### Security
+
+- `zbus` and `zvariant`, which Silo uses on Linux to open links and to keep to one running copy,
+  are updated to 5.19.2 and 5.15.2 for three advisories:
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724),
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). Another program on the
+  same computer could have cut Silo off from the desktop's message bus or used up its memory.
+  Windows and macOS builds don't include either library. (#508)
+
 ## [1.0.10] - 2026-12-22
 
 ### Added

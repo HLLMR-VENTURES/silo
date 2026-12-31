@@ -16,6 +16,7 @@
   import { displayVersion, modSizeLabel } from "../../format";
   import type { ModEntry } from "../../types";
   import BadgeRow from "./BadgeRow.svelte";
+  import SetCell from "./SetCell.svelte";
   import { cachedModIcon, loadModIcon } from "./modIcon";
   import type { MenuTarget } from "./roving";
   import type { BadgeSpec } from "./rowBadges";
@@ -35,6 +36,10 @@
     onOpen: () => void;
     onMenu: (at: MenuTarget) => void;
     onSelect?: (id: string, intent: { shift: boolean; ctrl: boolean }) => void;
+    /** Names of the saved sets holding this mod. */
+    setNames?: readonly string[];
+    /** Open "Mod sets…" for this mod. Left out, the card doesn't show its sets. */
+    onSets?: () => void;
   }
 
   let {
@@ -51,6 +56,8 @@
     onOpen,
     onMenu,
     onSelect,
+    setNames = [],
+    onSets,
   }: Props = $props();
 
   const title = $derived(mod.title ?? mod.techName);
@@ -152,7 +159,12 @@
     </div>
   </div>
 
-  <div class="foot"><BadgeRow {badges} /></div>
+  <div class="foot">
+    <BadgeRow {badges} />
+    {#if onSets}
+      <span class="sets"><SetCell names={setNames} {title} onopen={onSets} /></span>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -293,6 +305,13 @@
     min-height: 2.25rem;
     padding: var(--sp-1) var(--sp-3);
     border-top: 1px solid var(--border);
+  }
+  .sets {
+    display: flex;
+    justify-content: flex-end;
+    flex: 1 1 0;
+    min-width: 5rem;
+    margin-left: var(--sp-2);
   }
 
   @media (prefers-reduced-motion: reduce) {

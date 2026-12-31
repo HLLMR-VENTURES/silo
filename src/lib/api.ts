@@ -23,6 +23,7 @@ import type {
   PlannedMove,
   VerifyResult,
   Loadout,
+  Combination,
   Savegame,
   Conflict,
   ConflictInput,
@@ -496,6 +497,16 @@ export function replaceLoadoutMods(edits: { id: number; mods: string[] }[]): Pro
 
 export function deleteLoadout(id: number): Promise<void> {
   return invoke("delete_loadout", { id });
+}
+
+/** The combined sets of this mods folder, or null when it isn't combining any. */
+export function getCombination(root: string): Promise<Combination | null> {
+  return invoke<Combination | null>("get_combination", { root });
+}
+
+/** Save (or with null, forget) this mods folder's combined sets. Changes no files. */
+export function setCombination(root: string, value: Combination | null): Promise<void> {
+  return invoke<void>("set_combination", { root, value });
 }
 
 /** Save an automatic "Before …" snapshot (the newest 5 are kept). Returns its id. */
