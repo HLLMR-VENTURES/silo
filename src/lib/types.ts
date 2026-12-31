@@ -173,6 +173,17 @@ export interface Loadout {
   createdAt: number | null;
 }
 
+/** Combine sets: the saved sets on together in one mods folder, and what was changed by hand
+ *  since. Saved in the database per mods folder. */
+export interface Combination {
+  /** Ids of the ticked sets. Empty: a ticked set was deleted, so the mods are just "Custom". */
+  sets: number[];
+  /** Turned on by hand: stays on whichever sets are ticked. */
+  on: string[];
+  /** Parked by hand: stays parked even when a ticked set includes it. */
+  off: string[];
+}
+
 export interface SaveMod {
   modName: string;
   title: string | null;

@@ -1,7 +1,8 @@
 <script lang="ts">
   // The toolbar above the Library list: the All / Active / Parked segment, the Favorites and
   // Needs attention chips, the Filters popover (Hidden, Flagged, In conflict, Has settings, Needs
-  // update, Maps, Script mods, uniqueType, a tag, a source), the shown count and the list / cards toggle.
+  // update, Maps, Script mods, uniqueType, a tag, a source), the Mod sets picker, the shown count and
+  // the list / cards toggle.
   // Category and sort live in the shared FilterBar above it; the chips of the filters in effect
   // render under it (ActiveFilters). Presentation only: App owns the filters.
   //   <LibraryToolbar {filters} onchange={(f) => (libFilters = f)} onneedsupdate={toggleNeedsUpdate}
@@ -20,6 +21,7 @@
     popoverCount,
     type FilterFlag,
     type LibraryFilters,
+    type SetFilter,
     type StatusFilter,
   } from "../library/filters";
 
@@ -34,6 +36,10 @@
     tags?: string[];
     /** The Source picker's choices (originChoices); the popover offers it only when there are some. */
     sources?: { value: OriginFilter; label: string }[];
+    /** Your saved sets with how many mods here each holds; the picker shows only when there are some. */
+    sets?: { id: number; name: string; count: number }[];
+    /** How many mods are in no set. */
+    noSetCount?: number;
     /** Counts shown next to a filter, when known. */
     counts?: Partial<Record<FilterFlag, number>>;
     shownCount: number;
@@ -48,6 +54,8 @@
     updateChecking = false,
     tags = [],
     sources = [],
+    sets = [],
+    noSetCount = 0,
     counts = {},
     shownCount,
     libView = $bindable(),
@@ -94,6 +102,19 @@
   }
 
   let root = $state<HTMLElement | null>(null);
+
+  let setsOpen = $state(false);
+  let setsTrigger = $state<HTMLElement | null>(null);
+  let setsPanel = $state<HTMLDivElement | null>(null);
+  async function toggleSets() {
+    setsOpen = !setsOpen;
+    if (!setsOpen) return;
+    await tick();
+    setsPanel?.querySelector<HTMLElement>("input")?.focus();
+  }
+  function toggleSet(id: SetFilter) {
+    set("sets", filters.sets.includes(id) ? filters.sets.filter((s) => s !== id) : [...filters.sets, id]);
+  }
 
   /** Focus the Filters button (focus lands here when the last filter chip is removed). */
   export function focusFilters(): boolean {
@@ -158,6 +179,21 @@
       Filters{inPopover ? ` (${inPopover})` : ""}
     </Button>
   </span>
+  {#if sets.length > 0}
+    <span class="filters-btn" bind:this={setsTrigger}>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="modSets"
+        aria-haspopup="dialog"
+        aria-expanded={setsOpen}
+        aria-controls={setsOpen ? "library-set-filter" : undefined}
+        onclick={toggleSets}
+      >
+        Mod sets{filters.sets.length ? ` (${filters.sets.length})` : ""}
+      </Button>
+    </span>
+  {/if}
   <span class="tb-spacer"></span>
   <span class="count tnum">{shownCount} shown</span>
   <div class="viewtog" role="group" aria-label="View">
@@ -232,6 +268,32 @@
   </div>
 </Popover>
 
+<Popover
+  bind:open={setsOpen}
+  bind:ref={setsPanel}
+  anchor={setsTrigger}
+  placement="bottom-start"
+  role="dialog"
+  id="library-set-filter"
+  aria-label="Filter by mod set"
+>
+  <div class="panel sets-panel">
+    <p class="hint">Show mods in any ticked set</p>
+    {#each sets as s (s.id)}
+      <label class="opt">
+        <input type="checkbox" checked={filters.sets.includes(s.id)} onchange={() => toggleSet(s.id)} />
+        <span class="set-name">{s.name}</span>
+        <span class="count tnum">{s.count}</span>
+      </label>
+    {/each}
+    <label class="opt no-set">
+      <input type="checkbox" checked={filters.sets.includes("none")} onchange={() => toggleSet("none")} />
+      <span class="set-name">In no set</span>
+      <span class="count tnum">{noSetCount}</span>
+    </label>
+  </div>
+</Popover>
+
 <style>
   .toolbar {
     flex: 0 0 auto;
@@ -292,6 +354,26 @@
     margin: 0;
     accent-color: var(--primary);
     cursor: inherit;
+  }
+  .sets-panel {
+    min-width: 14rem;
+    max-width: 22rem;
+    max-height: 20rem;
+    overflow-y: auto;
+  }
+  .hint {
+    margin: 0 0 var(--sp-1);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+  .set-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .no-set {
+    border-top: 1px solid var(--border);
+    margin-top: var(--sp-1);
   }
   .opt.disabled {
     opacity: 0.55;

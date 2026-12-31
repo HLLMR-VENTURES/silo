@@ -5822,7 +5822,7 @@ async fn archive_adopt_apply(
 #[tauri::command]
 async fn get_loadouts(app: tauri::AppHandle) -> Result<Vec<db::Loadout>, String> {
     let db = db_path(&app)?;
-    off_main(move || Ok(db::load_loadouts(&db::open(&db)?))).await
+    off_main(move || db::load_loadouts(&db::open(&db)?)).await
 }
 
 #[tauri::command]
@@ -5870,6 +5870,38 @@ async fn delete_loadout(app: tauri::AppHandle, id: i64) -> Result<(), error::App
     off_main(move || {
         let mut conn = db::open(&db)?;
         db::delete_loadout(&mut conn, id)
+    })
+    .await
+    .map_err(error::AppError::from)
+}
+
+/// The combined mod sets of the mods folder `root` (the one the app shows).
+#[tauri::command]
+async fn get_combination(
+    app: tauri::AppHandle,
+    root: String,
+) -> Result<Option<db::Combination>, error::AppError> {
+    let db = db_path(&app)?;
+    off_main(move || {
+        let key = modsroot::canonical_key(&primary_root(Some(root))?);
+        db::load_combination(&db::open(&db)?, &key)
+    })
+    .await
+    .map_err(error::AppError::from)
+}
+
+/// Save (or forget) the combined mod sets of the mods folder `root`. Touches no mod files; a
+/// folder Silo no longer shows is refused, so one folder's choice can't land on another.
+#[tauri::command]
+async fn set_combination(
+    app: tauri::AppHandle,
+    root: String,
+    value: Option<db::Combination>,
+) -> Result<(), error::AppError> {
+    let db = db_path(&app)?;
+    off_main(move || {
+        let key = modsroot::canonical_key(&primary_root(Some(root))?);
+        db::save_combination(&db::open(&db)?, &key, value.as_ref())
     })
     .await
     .map_err(error::AppError::from)
@@ -8409,6 +8441,8 @@ pub fn run() {
         replace_loadout_mods,
         delete_loadout,
         save_auto_snapshot,
+        get_combination,
+        set_combination,
         export_set_file,
         shared_file_kind,
         get_savegames,

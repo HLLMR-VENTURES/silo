@@ -3,7 +3,7 @@
 // without a click), a Multiplayer check file is checked on click, and the one Share dialog's
 // three ways (link, .silo file, Multiplayer check file).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { AppError } from "../../errors";
 import { tick } from "svelte";
 
@@ -487,6 +487,17 @@ describe("My sets", () => {
     return props;
   }
 
+  it("offers Stop combining only while sets are combined", async () => {
+    const onStopCombining = vi.fn();
+    const combined = { name: "A + B", line: "A + B · 2 active", strip: "A + B", resolution: null, drift: null };
+    mySets({ onStopCombining, combined, combinedIds: [1, 2], state: { kind: "none" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Stop combining" }));
+    expect(onStopCombining).toHaveBeenCalledTimes(1);
+    cleanup();
+    mySets({ onStopCombining });
+    expect(screen.queryByRole("button", { name: "Stop combining" })).not.toBeInTheDocument();
+  });
+
   it("compares each set with the active mods; the matching one has no Switch", async () => {
     const p = mySets();
     const rows = screen.getAllByRole("row").slice(1);
@@ -504,6 +515,16 @@ describe("My sets", () => {
     expect(p.onSwitch).toHaveBeenCalledWith(sets[1]);
     await fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
     expect(p.onSwitch).toHaveBeenCalledWith(sets[2]);
+  });
+
+  it("offers New empty set, and no switch to a set with nothing in it", async () => {
+    const onNewEmpty = vi.fn();
+    mySets({ onNewEmpty, sets: [{ id: 9, name: "Winter", mods: [], kind: "user", createdAt: null }], state: { kind: "none" } });
+    const row = screen.getAllByRole("row")[1];
+    expect(row.textContent).toContain("Empty. In the Library, select mods, then Mod sets…");
+    expect(screen.queryByRole("button", { name: "Switch to this set" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "New empty set" }));
+    expect(onNewEmpty).toHaveBeenCalled();
   });
 
   it("Custom since an automatic set offers only Save as new", () => {

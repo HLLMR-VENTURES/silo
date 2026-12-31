@@ -1,6 +1,7 @@
 // The Library's filters: the All / Active / Parked segment, the Favorites and Needs attention
 // chips, and the Filters popover's checkboxes (Hidden, Flagged, In conflict, Has settings, Needs
-// update, Maps, Script mods, uniqueType, a tag, a source). Pure, so the predicates unit-test without the app.
+// update, Maps, Script mods, uniqueType, a tag, a source), and the Mod sets picker. Pure, so the predicates
+// unit-test without the app.
 // Category and search stay with App (FilterBar and the header own them).
 //   filterMods(mods, { ...NO_FILTERS, status: "parked", maps: true }, ctx) -> parked maps
 //   filterChips(filters) -> [{ id: "status", label: "Parked" }, { id: "maps", label: "Maps" }]
@@ -32,10 +33,15 @@ export interface LibraryFilters {
   tag: string | null;
   /** Where the mod came from (its saved page or linked repo), or null for any. */
   source: OriginFilter | null;
+  /** Mods in any of these saved sets ("none": in no set); empty for any. */
+  sets: readonly SetFilter[];
 }
 
-/** A boolean filter (everything but the segment, the tag and the source). */
-export type FilterFlag = Exclude<keyof LibraryFilters, "status" | "tag" | "source">;
+/** One tick in the Mod sets picker: a saved set's id, or the mods that are in none. */
+export type SetFilter = number | "none";
+
+/** A boolean filter (everything but the segment, the tag, the source and the sets). */
+export type FilterFlag = Exclude<keyof LibraryFilters, "status" | "tag" | "source" | "sets">;
 
 /** The Filters popover's checkboxes, in display order. */
 export const POPOVER_FLAGS: readonly { id: FilterFlag; label: string }[] = [
@@ -77,6 +83,7 @@ export const NO_FILTERS: Readonly<LibraryFilters> = Object.freeze({
   unique: false,
   tag: null,
   source: null,
+  sets: [],
 });
 
 /** What the filters need beyond a mod's scan entry. */
@@ -89,6 +96,8 @@ export interface FilterContext {
   hasUpdate: (techName: string) => boolean;
   tags: (techName: string) => string[];
   origin: (techName: string) => ModOrigin;
+  /** Ids of the saved sets (not automatic ones) holding the mod. */
+  sets: (techName: string) => readonly number[];
   /** The integrity verdict, once the mod was checked. */
   verdict?: (mod: FilterMod) => VerifyStatus | null | undefined;
 }
@@ -141,6 +150,10 @@ export function filterMods<M extends FilterMod>(list: readonly M[], f: LibraryFi
     if (f.unique && m.uniqueType == null) return false;
     if (f.tag && !ctx.tags(m.techName).includes(f.tag)) return false;
     if (f.source && !originMatches(ctx.origin(m.techName), f.source)) return false;
+    if (f.sets.length > 0) {
+      const holding = ctx.sets(m.techName);
+      if (!f.sets.some((s) => (s === "none" ? holding.length === 0 : holding.includes(s)))) return false;
+    }
     if (
       f.attention &&
       !needsAttention(m, {
@@ -157,17 +170,24 @@ export function filterMods<M extends FilterMod>(list: readonly M[], f: LibraryFi
 
 /** One active filter as a removable chip. */
 export interface FilterChip {
-  /** "status", "tag", "source", "category" or a FilterFlag. */
+  /** "status", "tag", "source", "category", "set:<id>", "set:none" or a FilterFlag. */
   id: string;
   label: string;
 }
 
 /**
- * The filters in effect, as chips, in toolbar order (segment, chips, popover, tag, source, category).
+ * The filters in effect, as chips, in toolbar order (segment, chips, popover, tag, source, sets,
+ * category).
  * @param f the filters
  * @param category the FilterBar's category ("" for none) and subcategory
+ * @param setName a saved set's name, for its chip
  */
-export function filterChips(f: LibraryFilters, category = "", subcategory = ""): FilterChip[] {
+export function filterChips(
+  f: LibraryFilters,
+  category = "",
+  subcategory = "",
+  setName: (id: number) => string = String,
+): FilterChip[] {
   const out: FilterChip[] = [];
   if (f.status !== "all") out.push({ id: "status", label: f.status === "active" ? "Active" : "Parked" });
   for (const id of ["favorites", "attention", ...POPOVER_FLAGS.map((p) => p.id)] as FilterFlag[]) {
@@ -175,6 +195,7 @@ export function filterChips(f: LibraryFilters, category = "", subcategory = ""):
   }
   if (f.tag) out.push({ id: "tag", label: `Tag: ${f.tag}` });
   if (f.source) out.push({ id: "source", label: `Source: ${originLabel(f.source)}` });
+  for (const s of f.sets) out.push({ id: `set:${s}`, label: s === "none" ? "In no set" : `Set: ${setName(s)}` });
   if (category) out.push({ id: "category", label: `Category: ${category}${subcategory ? ` · ${subcategory}` : ""}` });
   return out;
 }
@@ -188,6 +209,7 @@ export function withoutFilter(f: LibraryFilters, id: string): LibraryFilters {
   if (id === "status") return { ...f, status: "all" };
   if (id === "tag") return { ...f, tag: null };
   if (id === "source") return { ...f, source: null };
+  if (id.startsWith("set:")) return { ...f, sets: f.sets.filter((s) => `set:${s}` !== id) };
   if (id in f && id !== "category") return { ...f, [id]: false };
   return f;
 }
