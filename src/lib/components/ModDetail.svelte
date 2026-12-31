@@ -38,6 +38,8 @@
   import { conflictNames, conflictPartners, drawerBadges, isProblem, logHealthOf } from "./drawer/drawerBadges";
   import type { DrawerMenuId } from "./drawer/drawerMenu";
   import { versionNewer } from "./drawer/drawerText";
+  import Button from "../ui/Button.svelte";
+  import { andList } from "../modsets/combine";
 
   type Flag = "favorite" | "hidden" | "broken";
   interface Props {
@@ -79,6 +81,9 @@
     onRestoreForeign: () => void;
     /** Remove from library (#429): App confirms, then moves the file to the Recycle Bin. */
     onRemove: () => void;
+    /** While sets are combined: the ticked sets that include this mod, any change made by hand,
+     *  and how to drop it. */
+    combination?: { sources: string[]; exception: "on" | "off" | null; onFollow: () => void } | null;
   }
   let {
     mod,
@@ -112,6 +117,7 @@
     onAdoptForeign,
     onRemove,
     onRestoreForeign,
+    combination = null,
   }: Props = $props();
 
   const label = $derived(mod.title ?? mod.techName);
@@ -276,6 +282,21 @@
     {onMenu}
   />
 
+  {#if combination && (combination.sources.length > 0 || combination.exception)}
+    <div class="included">
+      <span>
+        {combination.sources.length > 0
+          ? `Included by ${andList(combination.sources)}.`
+          : "Not in any set you're combining."}
+        {#if combination.exception === "off"}You parked it, so it stays parked.{/if}
+        {#if combination.exception === "on" && combination.sources.length === 0}You turned it on, so it stays on.{/if}
+      </span>
+      {#if combination.exception}
+        <Button size="sm" variant="ghost" onclick={combination.onFollow}>Follow sets</Button>
+      {/if}
+    </div>
+  {/if}
+
   <DrawerBanners
     {foreign}
     {foreignIsNewer}
@@ -327,6 +348,14 @@
 </div>
 
 <style>
+  .included {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    font-size: var(--fs-sm);
+  }
   .drawer {
     box-sizing: border-box;
     min-height: 100%;

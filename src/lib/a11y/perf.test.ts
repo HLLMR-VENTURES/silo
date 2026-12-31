@@ -39,6 +39,7 @@ const ctx: FilterContext = {
   hasUpdate: (t) => t.endsWith("3"),
   tags: () => [],
   origin: () => "none",
+  sets: () => [],
 };
 
 /** Median wall time of `fn` over `runs` runs, after one warm-up. */

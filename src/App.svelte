@@ -227,7 +227,7 @@
   import BulkBar from "./lib/components/library/BulkBar.svelte";
   import ActiveFilters from "./lib/components/library/ActiveFilters.svelte";
   import { Selection } from "./lib/state/selection.svelte";
-  import { createSwitchUndo, switchMessage } from "./lib/state/switchUndo";
+  import { createSwitchUndo, switchMessage, type SwitchUndoOffer } from "./lib/state/switchUndo";
   import { setSwitchOutcome, switchOutcome } from "./lib/state/switchOutcome";
   import { SaveLedger, withEntry } from "./lib/state/optimistic";
   import { serialDrained, serialPendingUnder } from "./lib/serial";
@@ -253,7 +253,9 @@
   import OpenSharedTab from "./lib/components/modsets/OpenSharedTab.svelte";
   import SavegamesTab from "./lib/components/modsets/SavegamesTab.svelte";
   import { createModSets } from "./lib/modsets/modSetsStore.svelte";
-  import { activeSetLine, saveModStats, stripSetName } from "./lib/modsets/modSets";
+  import { createCombinationStore } from "./lib/modsets/combineStore.svelte";
+  import CombineSetsDialog from "./lib/components/modsets/CombineSetsDialog.svelte";
+  import { activeSetLine, saveModStats, sortSets, stripSetName } from "./lib/modsets/modSets";
   import type { MembershipEdit } from "./lib/modsets/membership";
   import { listenForSharedSets } from "./lib/modsets/deepLink";
   import GeneralSettings from "./lib/components/settings/GeneralSettings.svelte";
@@ -956,7 +958,12 @@
     for (const c of libStats.cats) L.push(`- ${c.name}: ${c.count}  (${fmtSize(c.size)})`);
     L.push("");
     const st = setStore.state;
-    const setPart = st.kind === "none" ? "" : `, mod set “${st.name}”${st.kind === "custom" ? ` with ${st.changes} changes` : ""}`;
+    const combined = setStore.combined;
+    const setPart = combined
+      ? `, combined sets “${combined.line}”`
+      : st.kind === "none"
+        ? ""
+        : `, mod set “${st.name}”${st.kind === "custom" ? ` with ${st.changes} changes` : ""}`;
     L.push(`## Active set${setPart} (${activeSet.size} mods)`, "");
     const reviewCount = conflicts.filter((c) => c.severity === "warning").length;
     L.push(`## Conflicts (${criticalCount} problems, ${reviewCount} to review, ${conflicts.length} total)`);
@@ -1140,6 +1147,47 @@
     return true;
   }
 
+  // ── Combine sets ──
+  const combos = createCombinationStore(() => roots[0] ?? null);
+
+  /** Mods with builds competing for one file name: Combine waits until Problems settles them. */
+  function ambiguousBuilds(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const g of health.duplicates)
+      out.set(g.techName, "Two copies of this mod. Keep one in Diagnose → Problems.");
+    for (const f of health.foreign)
+      out.set(f.techName, "A different build is at its file name. Choose one in Diagnose → Problems.");
+    return out;
+  }
+
+  /** Before a combination is committed: the mods folder as it is now, not as last scanned. */
+  async function rereadForCombine(): Promise<boolean> {
+    if (!(await settleScanOrRefuse())) return false;
+    const why =
+      bisecting || bisectRecovery ? "Finish or cancel Find the problem mod first." : writeRefusal();
+    if (why) {
+      refuse(why);
+      return false;
+    }
+    await runScan(false);
+    await waitWhile(() => scanning);
+    await refreshForeignFiles();
+    if (scanFailed || !libraryScanned) {
+      refuse("Silo couldn't read your mods folder, so nothing was changed.");
+      return false;
+    }
+    return true;
+  }
+
+  /** The Undo toast of a mod turned on or parked by hand. While sets are combined it's recorded
+   *  as a visible exception, and Undo takes that back too. */
+  function offerManualUndo(o: SwitchUndoOffer) {
+    const note = setStore.noteManual(o.previous, o.expected);
+    if (!note) return switchUndo.offer(o);
+    const { suffix, ...undo } = note;
+    return switchUndo.offer({ ...o, ...undo, message: o.message + suffix });
+  }
+
   // Saved sets (loadouts), the remembered last-applied set and every Mod sets action. Switches
   // go through setActiveSetTo and the switch Undo toast above.
   const setStore = createModSets({
@@ -1163,7 +1211,72 @@
         false,
       );
     },
+    combine: {
+      store: combos,
+      pinned: () => new Set(mods.filter((m) => activeSet.has(m.techName) && isUnparkable(m)).map((m) => m.techName)),
+      ambiguous: ambiguousBuilds,
+      revalidate: rereadForCombine,
+    },
   });
+
+  // Each mods folder keeps its own combination: read it when the folder is known and changes.
+  $effect(() => {
+    void roots[0];
+    untrack(() => void setStore.loadCombination());
+  });
+
+  let combineOpen = $state(false);
+  function openCombine() {
+    go("modSets", "sets");
+    combineOpen = true;
+  }
+  /** The active mods are no saved set and no combination: the checklist offers to save them. */
+  const unsavedMods = $derived(!setStore.combination && setStore.state.kind !== "set");
+
+  // Mods that changed outside the combination (files moved, a set edited, a download): say so and
+  // wait for a review. Silo never re-links them by itself.
+  const DRIFT_KEY = "combine-drift";
+  let driftDismissed = $state("");
+  $effect(() => {
+    const c = setStore.combined;
+    // While files are moving, the two are expected to differ.
+    if (fgBlocked || scanning) return;
+    const d = c?.drift;
+    const key = d ? JSON.stringify([roots[0], [...d.extra].sort(), [...d.lacking].sort()]) : "";
+    // Back in step: the same difference later is a new one, so it's said again.
+    if (c?.resolution && !d && libraryScanned && !bisecting && !bisectRecovery) driftDismissed = "";
+    if (!d || !libraryScanned || bisecting || bisectRecovery || key === driftDismissed) {
+      untrack(() => syncNotice(DRIFT_KEY, null));
+      return;
+    }
+    const parts = [
+      d.extra.length > 0 ? `${modsCount(d.extra.length)} on that it doesn't include` : "",
+      d.lacking.length > 0 ? `${modsCount(d.lacking.length)} off that it includes` : "",
+    ].filter(Boolean);
+    untrack(() =>
+      syncNotice(DRIFT_KEY, {
+        level: "info",
+        title: `Your mods differ from ${c!.name}.`,
+        body: `${parts.join(" and ")}. Silo changes nothing until you review it.`,
+        actions: [{ label: "Review", run: openCombine, primary: true }],
+        dismissible: true,
+        onDismiss: () => (driftDismissed = key),
+      }),
+    );
+  });
+
+  /** The mod drawer's "Included by" line, while sets are combined. */
+  function inclusionFor(techName: string) {
+    const c = setStore.combination;
+    const r = setStore.combined?.resolution;
+    if (!c || !r) return null;
+    const exception = c.off.includes(techName) ? "off" : c.on.includes(techName) ? "on" : null;
+    return {
+      sources: (r.sources.get(techName) ?? []).map((s) => s.name),
+      exception: exception as "on" | "off" | null,
+      onFollow: () => void setStore.followSets(techName),
+    };
+  }
 
   /** The Library's "Mod sets…" dialog (#323): the mods it's for, and whether they're the selection
    *  (cleared once it saved, as Turn on / Park do). */
@@ -1181,6 +1294,13 @@
       m.mods.map((x) => x.techName),
       edits,
     );
+    if (ok && m.fromSelection) selection.clear();
+    return ok;
+  }
+  async function newSetFromSelection(): Promise<boolean> {
+    const m = membership;
+    if (!m) return false;
+    const ok = await setStore.saveSelectionAsSet(m.mods.map((x) => x.techName));
     if (ok && m.fromSelection) selection.clear();
     return ok;
   }
@@ -1385,7 +1505,7 @@
         switchUndo.dismiss(),
       );
       // Problems were reported by applyLoose; a refusal changed nothing.
-      if (filed) switchUndo.offer({ message: switchMessage([name], false), previous, expected: [...activeSet] });
+      if (filed) offerManualUndo({ message: switchMessage([name], false), previous, expected: [...activeSet] });
       return;
     }
     // An unzipped folder mod Silo hasn't filed: set_active would leave it on without a word.
@@ -1433,7 +1553,7 @@
     // Nothing changed (it failed, and the mods folder still holds the old set): no Undo.
     const clean = switchOutcome(errors, before, activeSet, !scanFailed);
     if (clean === null) return;
-    switchUndo.offer({
+    offerManualUndo({
       message: switchMessage([name], !turningOff, clean),
       tone: clean ? "neutral" : "warn",
       previous: [...before],
@@ -2588,10 +2708,36 @@
     hasUpdate: (t) => updatesSet.has(t),
     tags: (t) => tagsOf(t),
     origin: (t) => modOrigin(sourceMap[t]?.url, repoMap[t] != null),
+    sets: (t) => setsByMod.get(t)?.map((s) => s.id) ?? [],
     verdict: (m) => getVerdict(m as ModEntry)?.status,
   };
+  /** Your saved sets (not the automatic ones) by name, and which of them hold each mod: the
+   *  Library's Mod sets column and filter. */
+  const userSetList = $derived(sortSets(setStore.sets).filter((s) => s.kind === "user"));
+  const setsByMod = $derived.by(() => {
+    const map = new Map<string, { id: number; name: string }[]>();
+    for (const s of userSetList) {
+      for (const t of s.mods) {
+        const held = map.get(t);
+        if (held) held.push(s);
+        else map.set(t, [s]);
+      }
+    }
+    return map;
+  });
+  const setNamesOf = (techName: string) => setsByMod.get(techName)?.map((s) => s.name) ?? [];
+  // A deleted set can't stay ticked in the filter.
+  $effect(() => {
+    const known = new Set(userSetList.map((s) => s.id));
+    untrack(() => {
+      const kept = libFilters.sets.filter((s) => s === "none" || known.has(s));
+      if (kept.length !== libFilters.sets.length) libFilters = { ...libFilters, sets: kept };
+    });
+  });
   /** The filters in effect as chips (the category too), for ActiveFilters. */
-  const libChips = $derived(filterChips(libFilters, libCat, libSub));
+  const libChips = $derived(
+    filterChips(libFilters, libCat, libSub, (id) => userSetList.find((s) => s.id === id)?.name ?? "Deleted set"),
+  );
   function removeLibFilter(id: string) {
     if (id === "category") {
       libCat = "";
@@ -2643,6 +2789,18 @@
       libFilters.source,
     ),
   );
+  /** The Mod sets picker's choices and the "In no set" count (hidden mods aside, too). */
+  const libSetChoices = $derived.by(() => {
+    const counts = new Map<number, number>();
+    let none = 0;
+    for (const m of effectiveMods) {
+      if (!libFilters.hidden && cur(m.techName).hidden) continue;
+      const held = setsByMod.get(m.techName);
+      if (!held) none++;
+      else for (const s of held) counts.set(s.id, (counts.get(s.id) ?? 0) + 1);
+    }
+    return { sets: userSetList.map((s) => ({ id: s.id, name: s.name, count: counts.get(s.id) ?? 0 })), none };
+  });
 
   let sortBy = $state<SortKey>("added");
   let sortDir = $state<"asc" | "desc">("desc");
@@ -2667,7 +2825,11 @@
   let bulkBarEl = $state<HTMLElement | null>(null);
   let libToolbar = $state<{ focusFilters: () => boolean; focusFirst: () => boolean }>();
   /** A row's accessible name: its title and state ("Courseplay, active"). */
-  const rowLabel = (m: ModEntry) => `${m.title ?? m.techName}, ${isOn(m) ? "active" : "parked"}`;
+  const rowLabel = (m: ModEntry) => {
+    const held = setNamesOf(m.techName);
+    const inSets = held.length > 0 ? `, in ${held.join(", ")}` : "";
+    return `${m.title ?? m.techName}, ${isOn(m) ? "active" : "parked"}${inSets}`;
+  };
   // List ↔ cards: the new view starts on the mod the old one was on (focused if focus was in it,
   // else just scrolled to and made the tab stop).
   let shownView = untrack(() => libView);
@@ -2978,7 +3140,7 @@
         return clean;
       },
       toast,
-      offerUndo: (o) => switchUndo.offer(o),
+      offerUndo: offerManualUndo,
     });
     // Done (its toast offers Undo): the selection was for this change. Kept when it was cancelled
     // or refused, so it can be tried again.
@@ -4227,6 +4389,13 @@
         separatorBefore: setStore.current?.kind !== "user" && items.length > 0,
       });
     }
+    if (setStore.combination)
+      items.push({
+        id: "set-combine",
+        label: "Adjust combined sets",
+        icon: "modSets",
+        separatorBefore: items.length > 0,
+      });
     items.push({
       id: "mod-sets",
       label: "Manage mod sets",
@@ -4240,6 +4409,7 @@
       openKnownFolder("gameInstall").catch((e) => reportError(e, "Opening the game folder"));
     else if (id.startsWith("save:")) go("modSets", "savegames");
     else if (id === "mod-sets") go("modSets", "sets");
+    else if (id === "set-combine") openCombine();
     else if (id === "set-update") {
       const set = setStore.current;
       if (set) void setStore.updateFromCurrent(set);
@@ -4276,7 +4446,7 @@
       ready: !!gameInfo && !playOffReason && criticalCount === 0,
       active: activeSet.size,
       total: mods.length,
-      setName: stripSetName(setState),
+      setName: setStore.combined?.strip ?? stripSetName(setState),
     }),
   );
 
@@ -4400,6 +4570,7 @@
         source={sourceMap[dm.techName] ?? null}
         onSourceChange={(row) => setSource(dm.techName, row)}
         onRemove={() => removeMods([dm])}
+        combination={inclusionFor(dm.techName)}
         onInstalled={() => {
           detailMod = null;
           runScan(false);
@@ -4445,7 +4616,7 @@
             label={testRound ? "Launch test round" : "Play"}
             menuItems={playMenuItems}
             onmenuselect={playMenuSelect}
-            activeSetLine={activeSetLine(setState) +
+            activeSetLine={(setStore.combined?.line ?? activeSetLine(setState)) +
               (profileInUse(modsStatus) ? `. Starts with the FS25 profile in ${profileInUse(modsStatus)}` : "")}
           />
         {/if}
@@ -4535,6 +4706,8 @@
               {updateChecking}
               tags={allTags}
               sources={libSources}
+              sets={libSetChoices.sets}
+              noSetCount={libSetChoices.none}
               counts={{
                 attention: attentionCount,
                 conflicted: conflictedSet.size,
@@ -4604,6 +4777,8 @@
                     onOpen={() => (detailMod = mod)}
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
+                    setNames={setNamesOf(mod.techName)}
+                    onSets={userSetList.length > 0 ? () => openMembership([mod], false) : undefined}
                   />
                 {/snippet}
               </VirtualGrid>
@@ -4638,6 +4813,8 @@
                     onOpen={() => (detailMod = mod)}
                     onMenu={(at) => openRowMenu(mod, at)}
                     onSelect={selectMod}
+                    setNames={setNamesOf(mod.techName)}
+                    onSets={userSetList.length > 0 ? () => openMembership([mod], false) : undefined}
                   />
                 {/snippet}
               </VirtualList>
@@ -4682,7 +4859,12 @@
               onDelete={setStore.remove}
               onShare={openShare}
               onSaveCurrent={setStore.saveCurrent}
+              onNewEmpty={setStore.createEmptySet}
               onOpenShared={() => go("modSets", "open")}
+              onCombine={openCombine}
+              onStopCombining={setStore.stopCombining}
+              combined={setStore.combined}
+              combinedIds={setStore.combination?.sets ?? []}
             >
               {#snippet after()}
                 <SharedLinks active={activeModRefs} refreshKey={sharedLinksKey} />
@@ -4965,6 +5147,9 @@
           lockReason={fgReason}
           onBisectFinished={(parked) => {
             lastCrash = null; // the search settled the crash it was started for
+            // Parked for good: while sets are combined it's an exception, like any mod parked by
+            // hand, so the next Apply doesn't turn the culprit back on.
+            if (parked) setStore.noteManual([parked], []);
             if (parked) success(`Your mods are back, and ${libraryLookup(parked)?.title ?? parked} stays parked. Play again to check.`);
             else success("Your mods are back as they were.");
           }}
@@ -5081,6 +5266,25 @@
       active={activeSet}
       lockReason={fgLock.reason}
       onsave={saveMembership}
+      onnewset={newSetFromSelection}
+      combinedIds={setStore.combination?.sets ?? []}
+      combinedNote={setStore.membershipNote}
+    />
+  {/if}
+
+  {#if combineOpen}
+    <CombineSetsDialog
+      bind:open={combineOpen}
+      initial={setStore.draft()}
+      sets={setStore.sets}
+      preview={setStore.preview}
+      active={activeSet}
+      library={libraryScanned ? libraryTechNames : undefined}
+      title={(t) => libraryLookup(t)?.title ?? t}
+      unsaved={unsavedMods}
+      lockReason={fgLock.reason}
+      onsavecurrent={setStore.saveCurrent}
+      onapply={setStore.applyCombination}
     />
   {/if}
 

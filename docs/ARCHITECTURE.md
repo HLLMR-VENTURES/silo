@@ -61,6 +61,13 @@ running app.
 | Sharing & generators | `mpsync` (multiplayer manifest), `bridge` (filltype companion mod), `provenance` (integrity hashing) |
 | Persistence & safety | `db` (SQLite), `paths` (write confinement + `.bak` writes), `secrets` (OS keychain) |
 
+**Combine sets** (several mod sets on together) adds no file code. The frontend resolver
+(`src/lib/modsets/combine.ts`) works out one active set from the ticked sets and the changes made
+by hand, and it goes through the same `set_active` path as a single switch, which leaves a mod that
+is already linked alone. The ticks and exceptions are stored per mods folder (`app_setting`
+`combination:<mods key>`), so an FS25 profile's folder has its own. Nothing is re-linked to match
+them on startup: a difference is shown for review.
+
 ## Key crates (proposed — confirm at scaffold time)
 
 | Concern | Crate |

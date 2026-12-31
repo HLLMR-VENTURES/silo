@@ -97,7 +97,7 @@ a place two mods can register the same name and clash:
 | `<extraSourceFiles>` | `<sourceFile filename>` (global Lua) | warning + safety flag |
 | `<actions>` | `<action name …>` | warning (input action clash) |
 | `<inputBinding>` | `<actionBinding action><binding …>` | info/warning |
-| `<brands>` | `<brand name title image>` | warning |
+| `<brands>` | `<brand name title image>` | note: the first one loaded is kept (see below) |
 | `<storeCategories>` | `<storeCategory name title type>` | warning |
 | `<uniqueType>` | (whole-mod) | critical (by GIANTS design) |
 
@@ -106,6 +106,10 @@ a mod's `<type name="x">` as `<modName>.x` and looks up a type's `<specializatio
 first as `y`, then as `<modName>.y`, which only works because mod specializations are
 registered under the mod's name too. So two mods using the same type or specialization name
 both load; Silo doesn't flag them.
+
+**Brands are shared by name.** `BrandManager:addBrand` (gameSource) keeps the first brand
+registered under a name and returns without an error for the rest, and items look their brand up
+by name. So two mods adding the same brand both work; only a later logo or title goes unused.
 
 `<extraSourceFiles>` doubles as a **safety** signal: it injects Lua into the global
 game state. High source-file counts / overlap with other mods = elevated risk.

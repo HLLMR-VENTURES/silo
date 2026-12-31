@@ -3,7 +3,9 @@
 //! GIANTS namespaces that actually clash at load time:
 //!
 //! * `<uniqueType>` — GIANTS' own primitive: only one mod of a type loads (critical)
-//! * input actions, brands and shop categories registered under the same name (critical)
+//! * input actions and shop categories registered under the same name (critical)
+//! * brands registered under the same name (info only: the game keeps the first and skips the
+//!   rest without an error, #505)
 //! * `<extraSourceFiles>` with the same basename (info only: the game loads each mod's
 //!   scripts by full path into that mod's own environment, so names don't collide)
 //! * more than one active map (info only: FS25 loads just the savegame's map)
@@ -112,7 +114,6 @@ struct Parsed {
 fn kind_label(kind: &str) -> &str {
     match kind {
         "action" => "control action",
-        "brand" => "brand",
         "storeCategory" => "shop category",
         other => other,
     }
@@ -562,6 +563,21 @@ pub fn detect_with(inputs: &[ConflictInput], game: Option<GameLists>) -> Vec<Con
             continue;
         }
         let involved = labels(&parsed, &idxs);
+        // Same brand: a note at most (#505). `BrandManager:addBrand` (gameSource) keeps the first
+        // brand of a name and returns without an error for the rest, and items find their brand
+        // by its name, so every mod's items still get it. Only a later logo or title is lost.
+        if kind == "brand" {
+            out.push(conflict(
+                "info",
+                &kind,
+                &name,
+                format!(
+                    "These mods each add the brand \"{name}\". The game keeps the first one it loads and skips the rest, and every mod's items still show under it. At most, another mod's logo or brand title isn't used."
+                ),
+                involved,
+            ));
+            continue;
+        }
         let sa = same_author(&parsed, &idxs);
         let kl = kind_label(&kind).to_string();
         out.push(conflict(
@@ -830,8 +846,9 @@ mod tests {
         let found = detect(&inputs);
         let _ = std::fs::remove_dir_all(&base);
         let kinds: Vec<&str> = found.iter().map(|c| c.kind.as_str()).collect();
-        // The brand is one game-wide name, so it still clashes; nothing else does.
+        // The brand is one game-wide name, so it gets a note (#505); nothing else is listed.
         assert_eq!(kinds, ["brand"], "{found:?}");
+        assert_eq!(found[0].severity, "info");
     }
 
     /// #392: a fill-type overflow on one map doesn't turn the ground-pile count into an estimate
@@ -998,6 +1015,61 @@ mod tests {
         };
         assert_eq!(piles(&found), "critical");
         assert_eq!(piles(&blind), "warning");
+    }
+
+    /// #511: a map that declares its ground-pile list in modDesc sets its limit there too.
+    #[test]
+    fn a_maps_moddesc_pile_list_sets_its_limit() {
+        let base = std::env::temp_dir().join(format!("silo_conflict_511_{}", std::process::id()));
+        let severity = |channels: &str| {
+            let map = base.join("FS25_WideMap");
+            std::fs::create_dir_all(map.join("xml")).unwrap();
+            std::fs::write(
+                map.join("modDesc.xml"),
+                r#"<modDesc descVersion="92"><maps><map id="M" configFilename="map.xml"/></maps><densityMapHeightTypes filename="xml/piles.xml"/></modDesc>"#,
+            )
+            .unwrap();
+            std::fs::write(map.join("map.xml"), "<map/>").unwrap();
+            let piles: String = (0..20)
+                .map(|n| format!(r#"<densityMapHeightType fillTypeName="F{n}"/>"#))
+                .collect();
+            std::fs::write(
+                map.join("xml/piles.xml"),
+                format!(
+                    "<map><densityMapHeightTypes{channels}>{piles}</densityMapHeightTypes></map>"
+                ),
+            )
+            .unwrap();
+            let heights = heighttypes::GameData {
+                base: (0..48).map(|n| format!("BASE{n}")).collect(),
+                base_channels: 6,
+                ..Default::default()
+            };
+            let fills = filltypes::GameData {
+                base: (0..20).map(|n| format!("F{n}")).collect(),
+                ..Default::default()
+            };
+            detect_with(
+                &[ConflictInput {
+                    tech_name: "FS25_WideMap".into(),
+                    title: Some("Wide Map".into()),
+                    path: map.to_string_lossy().into_owned(),
+                    kind: "dir".into(),
+                }],
+                Some(GameLists {
+                    heights: &heights,
+                    fills: Some(&fills),
+                }),
+            )
+            .into_iter()
+            .find(|c| c.kind == "heightTypes")
+            .map(|c| c.severity)
+        };
+        let wide = severity(r#" firstChannel="0" numChannels="8""#);
+        let plain = severity("");
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(wide, None);
+        assert_eq!(plain.as_deref(), Some("critical"));
     }
 
     /// #341: when the game may run out of fill types, a mod's declared fill types may be the
@@ -1278,7 +1350,8 @@ mod tests {
         with_mod.push(write_mod(
             &base,
             "FS25_AcmePack",
-            r#"<brands><brand name="ACME" title="Acme"/></brands>"#,
+            r#"<brands><brand name="ACME" title="Acme"/></brands>
+            <storeCategories><storeCategory name="ACME_SHOP" title="Acme"/></storeCategories>"#,
             &["ROCKS"],
         ));
         let mixed = detect(&with_mod);
@@ -1287,7 +1360,8 @@ mod tests {
         two_packs.push(write_mod(
             &base,
             "FS25_AcmeToo",
-            r#"<brands><brand name="ACME" title="Acme"/></brands>"#,
+            r#"<brands><brand name="ACME" title="Acme"/></brands>
+            <storeCategories><storeCategory name="ACME_SHOP" title="Acme"/></storeCategories>"#,
             &["ROCKS"],
         ));
         let both = detect(&two_packs);
@@ -1298,22 +1372,28 @@ mod tests {
         assert_eq!(only_maps[0].name, "2 maps active");
 
         // The pack clashes with whichever map loads: one other, not two.
-        let brand = mixed.iter().find(|c| c.kind == "brand").expect("brand");
-        assert_eq!(brand.severity, "critical");
-        assert_eq!(brand.tech_names.len(), 3);
+        let shop = mixed
+            .iter()
+            .find(|c| c.kind == "storeCategory")
+            .expect("shop category");
+        assert_eq!(shop.severity, "critical");
+        assert_eq!(shop.tech_names.len(), 3);
         assert!(
-            brand.explanation.contains("so the other may not work"),
+            shop.explanation.contains("so the other may not work"),
             "{}",
-            brand.explanation
+            shop.explanation
         );
         // It only matters on a save on one of those maps.
         assert!(
-            brand
-                .explanation
+            shop.explanation
                 .contains("matters only when you play on one of these maps"),
             "{}",
-            brand.explanation
+            shop.explanation
         );
+        // Sharing a brand is only a note, on any map (#505).
+        let brand = mixed.iter().find(|c| c.kind == "brand").expect("brand");
+        assert_eq!(brand.severity, "info");
+        assert_eq!(brand.tech_names.len(), 3);
         let fill = mixed.iter().find(|c| c.kind == "fillType").expect("fill");
         assert_eq!(fill.severity, "warning");
         assert!(
@@ -1321,15 +1401,15 @@ mod tests {
             "{}",
             fill.explanation
         );
-        // The pack shares no shop category, action or slot with the maps.
-        for kind in ["storeCategory", "action", "uniqueType"] {
+        // The pack shares no action or slot with the maps.
+        for kind in ["action", "uniqueType"] {
             assert!(mixed.iter().all(|c| c.kind != kind), "{kind}: {mixed:?}");
         }
         let script = mixed.iter().find(|c| c.kind == "script").expect("script");
         assert_eq!(script.severity, "info");
         assert!(mixed.iter().any(|c| c.kind == "map"));
 
-        for kind in ["brand", "fillType"] {
+        for kind in ["storeCategory", "fillType"] {
             let c = both.iter().find(|c| c.kind == kind).expect(kind);
             assert_eq!(c.tech_names.len(), 4);
             assert!(c.explanation.contains("the others"), "{}", c.explanation);
@@ -1363,6 +1443,44 @@ mod tests {
             "{}",
             c.explanation
         );
+    }
+
+    /// #505: the game keeps the first brand of a name and skips the rest without an error, and
+    /// mods find a brand by its name, so both mods' items still show under it. A note whoever
+    /// made the mods, while a shared shop category between the same two stays a problem.
+    #[test]
+    fn same_brand_is_only_a_note() {
+        let base = std::env::temp_dir().join(format!("silo_conflict_brand_{}", std::process::id()));
+        let shared = r#"<brands><brand name="ACME" title="Acme"/></brands>
+            <storeCategories><storeCategory name="ACME_SHOP" title="Acme"/></storeCategories>"#;
+        let inputs = vec![
+            write_mod(&base, "FS25_One", shared, &[]),
+            write_mod(&base, "FS25_Two", shared, &[]),
+        ];
+        let found = detect(&inputs);
+        let _ = std::fs::remove_dir_all(&base);
+        let brand = found.iter().find(|c| c.kind == "brand").expect("brand");
+        assert_eq!(
+            (brand.name.as_str(), brand.severity.as_str()),
+            ("ACME", "info")
+        );
+        assert!(
+            brand.explanation.contains("still show under it"),
+            "{}",
+            brand.explanation
+        );
+        assert!(
+            !brand.explanation.contains("may not work"),
+            "{}",
+            brand.explanation
+        );
+        let shop = found
+            .iter()
+            .find(|c| c.kind == "storeCategory")
+            .expect("shop");
+        assert_eq!(shop.severity, "critical");
+        // Problems first, then the note.
+        assert_eq!(found[0].kind, "storeCategory");
     }
 
     #[test]

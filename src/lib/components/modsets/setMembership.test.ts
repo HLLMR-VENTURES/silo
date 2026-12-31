@@ -39,6 +39,30 @@ function setup(props: Partial<{ currentId: number | null; active: Set<string>; o
 const look = (b: HTMLInputElement) => (b.indeterminate ? "mixed" : b.checked ? "ticked" : "unticked");
 
 describe("SetMembershipDialog", () => {
+  it("New set from selection keeps ticks that aren't saved yet", async () => {
+    const onsave = vi.fn(async (_e: MembershipEdit[]) => true);
+    const onnewset = vi.fn(async () => true);
+    render(SetMembershipDialog, {
+      props: { open: true, mods: chosen, sets, currentId: null, active: new Set<string>(), onsave, onnewset },
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: /Zielonka/ }));
+    await user.click(screen.getByRole("button", { name: "New set from selection" }));
+    expect(onnewset).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onsave.mock.calls[0][0].map((e) => e.set.name)).toEqual(["Zielonka"]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("New set from selection closes when there's nothing else to save", async () => {
+    render(SetMembershipDialog, {
+      props: { open: true, mods: chosen, sets, currentId: null, active: new Set<string>(), onsave: vi.fn(), onnewset: async () => true },
+    });
+    await userEvent.setup().click(screen.getByRole("button", { name: "New set from selection" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("lists the sets you saved with ticked, mixed and unticked boxes; no automatic snapshots", () => {
     const { box } = setup();
     expect(screen.getByRole("dialog", { name: "Mod sets for 2 mods" })).toBeInTheDocument();

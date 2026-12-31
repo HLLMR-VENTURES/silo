@@ -31,6 +31,10 @@ export interface SwitchUndoOffer {
   previous: string[];
   /** The active set the switch left: Undo refuses once it changed. */
   expected: string[];
+  /** Another reason this Undo can't run now (the combined sets changed since), or null. */
+  blocked?: () => string | null;
+  /** What else the switch changed (the combined sets): put back once the mods are. */
+  restore?: () => unknown;
 }
 
 export interface SwitchUndo {
@@ -70,13 +74,14 @@ export function createSwitchUndo(deps: SwitchUndoDeps): SwitchUndo {
             offer({ ...o, previous, expected });
             return;
           }
-          const why = deps.blocked(expected);
+          const why = deps.blocked(expected) ?? o.blocked?.() ?? null;
           if (why) {
             deps.toast({ message: why, tone: "warn" });
             return;
           }
           // Refused (Silo is busy, and said so): offer the same Undo again.
           if ((await deps.reapply(previous)) === null) offer({ ...o, previous, expected });
+          else await o.restore?.();
         },
       },
     });
