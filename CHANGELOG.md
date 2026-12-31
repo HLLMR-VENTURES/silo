@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
 - When Silo can't read your saved mod sets, it says so instead of showing none, or a set with no
   mods.
+- **Conflicts** no longer warns about the 63 ground-pile types on a map that raises that limit from
+  its `modDesc.xml`, such as Porcupine Mountains Michigan with room for 255. Mods that load before
+  such a map still get only 63, so Silo now checks those on their own. Reported by Nammurg. (#511)
 
 ### Security
 

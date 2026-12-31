@@ -1017,6 +1017,61 @@ mod tests {
         assert_eq!(piles(&blind), "warning");
     }
 
+    /// #511: a map that declares its ground-pile list in modDesc sets its limit there too.
+    #[test]
+    fn a_maps_moddesc_pile_list_sets_its_limit() {
+        let base = std::env::temp_dir().join(format!("silo_conflict_511_{}", std::process::id()));
+        let severity = |channels: &str| {
+            let map = base.join("FS25_WideMap");
+            std::fs::create_dir_all(map.join("xml")).unwrap();
+            std::fs::write(
+                map.join("modDesc.xml"),
+                r#"<modDesc descVersion="92"><maps><map id="M" configFilename="map.xml"/></maps><densityMapHeightTypes filename="xml/piles.xml"/></modDesc>"#,
+            )
+            .unwrap();
+            std::fs::write(map.join("map.xml"), "<map/>").unwrap();
+            let piles: String = (0..20)
+                .map(|n| format!(r#"<densityMapHeightType fillTypeName="F{n}"/>"#))
+                .collect();
+            std::fs::write(
+                map.join("xml/piles.xml"),
+                format!(
+                    "<map><densityMapHeightTypes{channels}>{piles}</densityMapHeightTypes></map>"
+                ),
+            )
+            .unwrap();
+            let heights = heighttypes::GameData {
+                base: (0..48).map(|n| format!("BASE{n}")).collect(),
+                base_channels: 6,
+                ..Default::default()
+            };
+            let fills = filltypes::GameData {
+                base: (0..20).map(|n| format!("F{n}")).collect(),
+                ..Default::default()
+            };
+            detect_with(
+                &[ConflictInput {
+                    tech_name: "FS25_WideMap".into(),
+                    title: Some("Wide Map".into()),
+                    path: map.to_string_lossy().into_owned(),
+                    kind: "dir".into(),
+                }],
+                Some(GameLists {
+                    heights: &heights,
+                    fills: Some(&fills),
+                }),
+            )
+            .into_iter()
+            .find(|c| c.kind == "heightTypes")
+            .map(|c| c.severity)
+        };
+        let wide = severity(r#" firstChannel="0" numChannels="8""#);
+        let plain = severity("");
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(wide, None);
+        assert_eq!(plain.as_deref(), Some("critical"));
+    }
+
     /// #341: when the game may run out of fill types, a mod's declared fill types may be the
     /// ones rejected, so they can't make its ground-pile types exact: a Review, not a Problem.
     #[test]
