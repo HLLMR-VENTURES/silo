@@ -5,6 +5,7 @@
   import Badge from "../../ui/Badge.svelte";
   import MenuButton from "../../ui/MenuButton.svelte";
   import EmptyState from "../../ui/EmptyState.svelte";
+  import ErrorState from "../../ui/ErrorState.svelte";
   import type { MenuItem } from "../../ui/overlayTypes";
   import type { Loadout } from "../../types";
   import { formatCount, plural } from "../../plural";
@@ -14,6 +15,10 @@
 
   interface Props {
     sets: Loadout[];
+    /** Silo couldn't read the sets, so an empty list doesn't mean none. */
+    unread?: boolean;
+    /** Read the sets again. */
+    onRetry?: () => void;
     active: ReadonlySet<string>;
     /** Tech names in the library, or undefined before the first scan. */
     library: ReadonlySet<string> | undefined;
@@ -41,6 +46,8 @@
 
   let {
     sets,
+    unread = false,
+    onRetry,
     active,
     library,
     state,
@@ -119,7 +126,7 @@
     {/if}
     {#if onCombine}
       {@const none = !sets.some((s) => s.kind === "user")}
-      <Button icon="modSets" disabled={none} title={none ? "Save a set first" : undefined} onclick={onCombine}
+      <Button icon="modSets" disabled={none} title={unread ? "Silo couldn't read your mod sets" : none ? "Save a set first" : undefined} onclick={onCombine}
         >Combine sets…</Button
       >
     {/if}
@@ -131,7 +138,9 @@
 
   <!-- Always in the page, so the change is announced when the banner's text appears. -->
   <div role="status" class="custom-region">
-    {#if combining && combined}
+    {#if unread}
+      <!-- Which sets are combined, or what changed since one, isn't known. -->
+    {:else if combining && combined}
       <div class="custom">
         <span class="tnum"
           >Combined: <strong>{combined.line}</strong>{#if driftCounts}. Your mods differ from it: {driftCounts}. Nothing
@@ -177,7 +186,17 @@
     {/if}
   </div>
 
-  {#if rows.length === 0}
+  {#if unread}
+    <ErrorState
+      title="Silo couldn't read your mod sets"
+      body="Your active mods are unchanged. If trying again doesn't help, restart Silo."
+      level={3}
+    >
+      {#snippet actions()}
+        {#if onRetry}<Button onclick={onRetry}>Try again</Button>{/if}
+      {/snippet}
+    </ErrorState>
+  {:else if rows.length === 0}
     <EmptyState
       icon="modSets"
       title="No mod sets yet"

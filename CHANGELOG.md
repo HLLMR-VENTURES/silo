@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Library: a Mod sets column and filter.** Each mod shows the saved sets it's in; click that to add
   it to or remove it from sets. **Mod sets** beside Filters shows the mods in any ticked set, or in
   none.
+- **Copy a mod's title or author** with the buttons beside them in the mod's details, and right-click
+  highlighted text anywhere in Silo for **Copy**. Suggested by jobyrns72. (#513)
 
 ### Fixed
 
@@ -29,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   most, another mod's logo or brand title isn't used. Reported by jobyrns72. (#505)
 - When Silo can't read your saved mod sets, it says so instead of showing none, or a set with no
   mods.
+- Switching to a mod set with an unzipped folder mod on no longer says it "finished with problems"
+  when everything else switched. Silo can't park folder mods, and still says which ones stay on.
+- **Conflicts** now counts the base game's ground-pile types on maps that bring their own list. The
+  game loads both, so Silo could miss that such a map was full.
 - **Conflicts** no longer warns about the 63 ground-pile types on a map that raises that limit from
   its `modDesc.xml`, such as Porcupine Mountains Michigan with room for 255. Mods that load before
   such a map still get only 63, so Silo now checks those on their own. Reported by Nammurg. (#511)

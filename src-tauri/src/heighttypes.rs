@@ -8,9 +8,10 @@
 //! the save (measured in-game on FS25 1.25, 2026-10-31).
 //!
 //! What we can count:
-//! * the map's list: the base game's, or the map's own when its `map.xml` points
-//!   `<densityMapHeightTypes filename>` at a file inside the map (treated as replacing the base
-//!   list, the way the base maps point at `$data/maps/maps_densityMapHeightTypes.xml`): exact;
+//! * the base game's list, which every map loads first, plus the map's own when its `map.xml`
+//!   points `<densityMapHeightTypes filename>` at a file inside the map: exact. The map's list adds
+//!   to the base one and can raise its limit, never lower it (measured in-game, FS25 1.26,
+//!   2026-12-30: 48 types, then 50 after a map list of WHEAT and two new ones);
 //!   plus the base crops' types, which only some maps load: an estimate. A map can also set its
 //!   channels in the list its modDesc declares (#511, see [`evaluate`]);
 //! * mods that declare `<densityMapHeightTypes filename>` in modDesc: exact;
@@ -653,16 +654,16 @@ impl ModTypes {
 pub enum MapList {
     /// It has no list of its own: the base game's.
     Base,
-    /// Its own list, read in full. `unsure` holds the entries whose fill type Silo can't find.
+    /// Its own list on top of the base game's, read in full. `unsure` holds the entries whose
+    /// fill type Silo can't find.
     Own {
         names: Vec<String>,
         unsure: Vec<String>,
         channels: u32,
     },
-    /// It points at a list Silo can't read, or one that names nothing: what loads is unknown, so
-    /// the base game's types count as an estimate. `channels` is the list's own `numChannels`
-    /// when Silo could read it; without it the cap is unknown too, and a 6-channel guess can't
-    /// make a Problem.
+    /// It points at a list Silo can't read, or one that names nothing: what it adds to the base
+    /// game's types is unknown. `channels` is the list's own `numChannels` when Silo could read
+    /// it; without it the cap is unknown too, and a 6-channel guess can't make a Problem.
     Unsure { channels: Option<u32> },
 }
 
@@ -803,29 +804,28 @@ pub fn evaluate(game: &GameData, map: Option<&MapTypes>, mods: &[ModTypes]) -> B
 
 /// [`evaluate`] with one limit throughout: the one the map's own list sets. Pure.
 fn evaluate_at_once(game: &GameData, map: Option<&MapTypes>, mods: &[ModTypes]) -> Budget {
-    let (base, unsure, channels, cap_unsure) = match map.map(|m| &m.list) {
-        None | Some(MapList::Base) => (game.base.clone(), vec![], game.base_channels, false),
+    // The base game's list loads first on every map; the map's own adds to it, and can raise the
+    // limit but not lower it (see the module docs).
+    let none: &[String] = &[];
+    let (names, unsure, channels, list_unread, cap_unsure) = match map.map(|m| &m.list) {
+        None | Some(MapList::Base) => (none, none, None, false, false),
         Some(MapList::Own {
             names,
             unsure,
             channels,
-        }) => (names.clone(), unsure.clone(), *channels, false),
-        Some(MapList::Unsure { channels }) => (
-            vec![],
-            game.base.clone(),
-            channels.unwrap_or(DEFAULT_CHANNELS),
-            channels.is_none(),
-        ),
+        }) => (&names[..], &unsure[..], Some(*channels), false, false),
+        Some(MapList::Unsure { channels }) => (none, none, *channels, true, channels.is_none()),
     };
-    // The map's list is exact; what Silo couldn't confirm, and the base crops' types (they load
-    // only on maps that grow them), are estimates.
-    let mut exact: BTreeSet<&str> = base.iter().map(String::as_str).collect();
+    let channels = game.base_channels.max(channels.unwrap_or(0));
+    // Both lists are exact; what Silo couldn't confirm, and the base crops' types (they load only
+    // on maps that grow them), are estimates.
+    let mut exact: BTreeSet<&str> = game.base.iter().chain(names).map(String::as_str).collect();
     let listed: BTreeSet<&str> = exact
         .iter()
         .copied()
         .chain(unsure.iter().map(String::as_str))
         .collect();
-    let list_unsure = listed.len() > exact.len();
+    let list_unsure = list_unread || listed.len() > exact.len();
     let base_set: BTreeSet<&str> = listed
         .iter()
         .copied()
@@ -1280,12 +1280,16 @@ mod tests {
     }
 
     #[test]
-    fn a_map_with_its_own_list_replaces_the_base_and_sets_the_cap() {
+    fn a_maps_own_list_adds_to_the_base_list_and_raises_the_cap() {
+        // In-game (FS25 1.26): 48 base types, then a map.xml list of WHEAT and 2 new ones makes
+        // 50, and its numChannels="7" raises the limit.
+        let mut names = many("M", 40);
+        names.push("BASE0".into());
         let map = MapTypes {
             label: "Big Valley".into(),
             keys: vec![],
             list: MapList::Own {
-                names: many("M", 40),
+                names,
                 unsure: vec![],
                 channels: 7,
             },
@@ -1296,9 +1300,48 @@ mod tests {
             Some(&map),
             &[mm("Fills", many("F", 30), true)],
         );
-        assert_eq!((b.base, b.cap, b.total), (40, 127, 71));
+        assert_eq!((b.base, b.cap, b.total), (88, 127, 119));
         assert_eq!(severity(&b), None);
         assert_eq!(b.map.as_deref(), Some("Big Valley"));
+    }
+
+    /// A short list on a 6-channel map used to hide the base game's 48 types, and the warning.
+    #[test]
+    fn a_maps_short_list_still_counts_the_base_types() {
+        let map = MapTypes {
+            label: "Small Valley".into(),
+            keys: vec![],
+            list: MapList::Own {
+                names: many("M", 4),
+                unsure: vec![],
+                channels: 6,
+            },
+            extra: None,
+        };
+        let b = evaluate(
+            &game(48, &[]),
+            Some(&map),
+            &[mm("Fills", many("F", 15), true)],
+        );
+        assert_eq!((b.base, b.cap, b.exact_total), (52, 63, 67));
+        assert_eq!(severity(&b), Some("critical"));
+    }
+
+    /// The base list sets 6 channels before the map's own loads, and no list lowers the limit.
+    #[test]
+    fn a_maps_own_list_never_lowers_the_limit() {
+        let map = |channels| MapTypes {
+            label: "Narrow".into(),
+            keys: vec![],
+            list: MapList::Own {
+                names: many("M", 4),
+                unsure: vec![],
+                channels,
+            },
+            extra: None,
+        };
+        assert_eq!(evaluate(&game(48, &[]), Some(&map(5)), &[]).cap, 63);
+        assert_eq!(evaluate(&game(48, &[]), Some(&map(7)), &[]).cap, 127);
     }
 
     /// #511: a map can raise the limit from the list its modDesc declares, not only from the one
@@ -1380,7 +1423,7 @@ mod tests {
             list: MapList::Own {
                 names: many("M", 10),
                 unsure: vec![],
-                channels: 6,
+                channels: 7,
             },
             extra: None,
         };
@@ -1420,9 +1463,8 @@ mod tests {
         assert_eq!((b.map, b.cap, b.total), (None, 63, 68));
     }
 
-    /// A Problem on one map outranks a bigger Review on another.
-    /// A map list that names nothing but sets 7 channels keeps a 127 cap; the base types count
-    /// as an estimate, since what loads instead is unknown.
+    /// A map list that names nothing but sets 7 channels keeps a 127 cap, on top of the base
+    /// types.
     #[test]
     fn an_empty_map_list_still_sets_the_channels() {
         let map = MapTypes {
@@ -1437,14 +1479,13 @@ mod tests {
             &[mm("Fills", many("F", 16), true)],
         );
         assert_eq!((b.base, b.cap, b.total), (48, 127, 64));
-        // What loads is unknown, so the base types are only an estimate.
-        assert_eq!(b.exact_total, 16);
+        assert_eq!(b.exact_total, 64);
         assert_eq!(severity(&b), None);
         assert!(explain(&b).contains("Silo couldn't fully read the map's own list"));
     }
 
-    /// An unreadable map list can't make a Problem: its base types are estimates, and its cap
-    /// is a guess, so even 64 exactly-declared extras are a Review (the map may have 7 channels).
+    /// An unreadable map list can't make a Problem: its cap is a guess (the map may have 7
+    /// channels), so even types that are all declared are only a Review.
     #[test]
     fn an_unreadable_map_list_is_never_a_problem() {
         let wide = MapTypes {
@@ -1458,7 +1499,7 @@ mod tests {
             Some(&wide),
             &[mm("Fills", many("F", 64), true)],
         );
-        assert_eq!((b.exact_total, b.cap, b.cap_unsure), (64, 63, true));
+        assert_eq!((b.exact_total, b.cap, b.cap_unsure), (112, 63, true));
         assert_eq!(severity(&b), Some("warning"));
         let map = MapTypes {
             label: "Broken".into(),
@@ -1471,7 +1512,7 @@ mod tests {
             Some(&map),
             &[mm("Fills", many("F", 16), true)],
         );
-        assert_eq!((b.exact_total, b.total), (16, 64));
+        assert_eq!((b.exact_total, b.total), (64, 64));
         assert_eq!(severity(&b), Some("warning"));
     }
 
@@ -1482,43 +1523,46 @@ mod tests {
             label: "Own".into(),
             keys: vec![],
             list: MapList::Own {
-                names: many("M", 64),
+                names: many("M", 16),
                 unsure: vec![],
                 channels: 6,
             },
             extra: None,
         };
-        let known: std::collections::HashSet<String> = many("M", 62).into_iter().collect();
+        let known: std::collections::HashSet<String> = many("M", 14).into_iter().collect();
         map.downgrade_unknown(&known);
         let b = evaluate(&game(48, &[]), Some(&map), &[]);
         assert_eq!((b.exact_total, b.total), (62, 64));
         assert_eq!(severity(&b), Some("warning"));
     }
 
+    /// A Problem on one map outranks a bigger Review on another.
     #[test]
     fn worst_ranks_by_severity_first() {
-        // Base maps: 48 exact + 5 DLC + 12 estimated = 65, a warning.
         let g = game(48, &["D0", "D1", "D2", "D3", "D4"]);
-        // Mod map: its own 64-name list, already over 63 exactly, holds the DLC and script names
-        // too, so it totals only 64: critical, with less overflow than the base maps' 65.
-        let mut own = many("D", 5);
-        own.extend(many("S", 12));
-        own.extend(many("M", 47));
-        let tight = MapTypes {
-            label: "Tight".into(),
+        let own = |label: &str, names, unsure| MapTypes {
+            label: label.into(),
             keys: vec![],
             list: MapList::Own {
-                names: own,
-                unsure: vec![],
+                names,
+                unsure,
                 channels: 6,
             },
             extra: None,
         };
+        // 48 base + 5 DLC + 12 from the script mod + 5 the map may add = 70: a warning.
+        let loose = own("Loose", vec![], many("U", 5));
+        // This map's list names the DLC and script types itself, so all 65 are certain: critical,
+        // with less overflow.
+        let mut names = many("D", 5);
+        names.extend(many("S", 12));
+        let tight = own("Tight", names, vec![]);
         let mods = [mm("Script", many("S", 12), false)];
-        assert_eq!(evaluate(&g, None, &mods).total, 65);
-        let b = worst(&g, &[tight], &mods);
+        let l = evaluate(&g, Some(&loose), &mods);
+        assert_eq!((l.total, severity(&l)), (70, Some("warning")));
+        let b = worst(&g, &[loose, tight], &mods);
         assert_eq!(b.map.as_deref(), Some("Tight"));
-        assert_eq!(b.total, 64);
+        assert_eq!(b.total, 65);
         assert_eq!(severity(&b), Some("critical"));
     }
 
@@ -1849,7 +1893,7 @@ mod tests {
         assert_eq!((b.base, b.total), (50, 50));
         // Only some maps grow those crops, so they never count toward a Problem.
         assert_eq!(b.exact_total, 48);
-        // A map with its own list still loads the base crops.
+        // A map with its own list still loads the base list and crops.
         let map = MapTypes {
             label: "Own list".into(),
             keys: vec![],
@@ -1860,7 +1904,7 @@ mod tests {
             },
             extra: None,
         };
-        assert_eq!(evaluate(&g, Some(&map), &[]).total, 13);
+        assert_eq!(evaluate(&g, Some(&map), &[]).total, 60);
     }
 
     #[test]

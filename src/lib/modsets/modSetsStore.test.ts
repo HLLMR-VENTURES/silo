@@ -29,7 +29,7 @@ import { membershipEdits, membershipRows, type Membership } from "./membership";
 const harvest: Loadout = { id: 1, name: "Harvest 2026", mods: ["A", "B"], kind: "user", createdAt: null };
 const forestry: Loadout = { id: 2, name: "Forestry weekend", mods: ["C", "D", "Z"], kind: "user", createdAt: null };
 
-function setup(active: string[] = ["A", "B"], library = ["A", "B", "C", "D"]) {
+function setup(active: string[] = ["A", "B"], library = ["A", "B", "C", "D"], unparkable: string[] = []) {
   let current = new Set(active);
   const setActiveSetTo = vi.fn(async (mods: string[], _label?: string) => {
     current = new Set(mods);
@@ -52,6 +52,15 @@ function setup(active: string[] = ["A", "B"], library = ["A", "B", "C", "D"]) {
     refuse,
     activeUndoBlocked,
     park,
+    combine:
+      unparkable.length > 0
+        ? {
+            store: { value: null, load: vi.fn(async () => {}), save: vi.fn(async () => true) } as never,
+            pinned: () => new Set(unparkable),
+            ambiguous: () => new Map<string, string>(),
+            revalidate: async () => true,
+          }
+        : undefined,
   });
   return { store, setActiveSetTo, settle, undo, refuse, editRefused, activeUndoBlocked, park, active: () => current };
 }
@@ -146,6 +155,52 @@ describe("switchTo", () => {
     expect(t.undo.offer).toHaveBeenCalledWith(
       expect.objectContaining({ message: "Switch to Forestry weekend finished with problems.", tone: "warn" }),
     );
+  });
+
+  it("a folder mod Silo can't park isn't a problem when the switch got everything else right", async () => {
+    // App's switch keeps F on (and names it in its own toast), so it answers false.
+    const t = setup(["A", "B", "F"], ["A", "B", "C", "D", "F"], ["F"]);
+    await t.store.load();
+    const live = t.active() as Set<string>;
+    t.setActiveSetTo.mockImplementationOnce(async (mods: string[]) => {
+      live.clear();
+      for (const m of [...mods, "F"]) live.add(m);
+      return false;
+    });
+    await t.store.switchTo(forestry);
+    expect(t.undo.offer).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Switched to Forestry weekend.", tone: "neutral" }),
+    );
+  });
+
+  it("a mod that should have been parked is still a problem beside a folder mod", async () => {
+    const t = setup(["A", "B", "F"], ["A", "B", "C", "D", "F"], ["F"]);
+    await t.store.load();
+    const live = t.active() as Set<string>;
+    t.setActiveSetTo.mockImplementationOnce(async (mods: string[]) => {
+      live.clear();
+      for (const m of [...mods, "F", "A"]) live.add(m);
+      return false;
+    });
+    await t.store.switchTo(forestry);
+    expect(t.undo.offer).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Switch to Forestry weekend finished with problems.", tone: "warn" }),
+    );
+  });
+
+  it("says the sets couldn't be read until a read works", async () => {
+    const t = setup();
+    expect(t.store.unread).toBe(false);
+    vi.mocked(getLoadouts).mockRejectedValueOnce(new Error("locked"));
+    await t.store.load();
+    expect(t.store.unread).toBe(true);
+    await t.store.load();
+    expect(t.store.unread).toBe(false);
+    // Sets already read stay on screen when a later read fails.
+    vi.mocked(getLoadouts).mockRejectedValueOnce(new Error("locked"));
+    await t.store.load();
+    expect(t.store.unread).toBe(false);
+    expect(t.store.sets).toHaveLength(2);
   });
 
   it("Undo expects what the switch left, not a change a scan brought in while the snapshot saved (#347)", async () => {

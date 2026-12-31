@@ -114,6 +114,8 @@ export type ManualNote = Required<Pick<SwitchUndoOffer, "blocked" | "restore">> 
 
 export interface ModSets {
   readonly sets: Loadout[];
+  /** Silo couldn't read the sets (and hasn't yet), so an empty `sets` doesn't mean none. */
+  readonly unread: boolean;
   readonly lastApplied: LastApplied | null;
   /** Which set the active mods are on. */
   readonly state: ActiveSetState;
@@ -225,6 +227,8 @@ export function createModSets(deps: ModSetsDeps): ModSets {
 
   /** `sets` has been read, so a set missing from it is really gone. */
   let setsRead = $state(false);
+  /** The sets have never been read and the last try failed: "no sets" isn't known to be true. */
+  let unread = $state(false);
 
   function currentState(): ActiveSetState {
     // Combined sets are their own state: no single set is the one you're on.
@@ -236,7 +240,9 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     try {
       sets = await getLoadouts();
       setsRead = true;
+      unread = false;
     } catch (e) {
+      unread = !setsRead;
       reportError(e, "Loading your mod sets", { retry: load, background: true });
       return;
     }
@@ -537,6 +543,7 @@ export function createModSets(deps: ModSetsDeps): ModSets {
   async function reload() {
     try {
       sets = await getLoadouts();
+      unread = false;
     } catch (e) {
       reportError(e, "Loading your mod sets", { retry: load });
     }
@@ -564,16 +571,18 @@ export function createModSets(deps: ModSetsDeps): ModSets {
     const was = currentState();
     const comboBefore = saved();
     const lastBefore = last;
-    const clean = await deps.setActiveSetTo(mods, `Switching to ${name}`);
+    const applied = await deps.setActiveSetTo(mods, `Switching to ${name}`);
     // Refused, or failed with nothing changed (said so): no snapshot, not remembered, no Undo.
-    if (clean === null) return;
+    if (applied === null) return;
+    // Unzipped folder mods stay on, and App names them: that's no problem to report.
+    const clean = applied || reached(mods);
     // What the switch left (mods Silo couldn't park stay on), so Undo's staleness check holds.
     // Kept now: a scan landing during the saves below could bring changes made since.
     const left = [...deps.active()];
     // Switching to one set ends Combine mode and its manual changes, once the switch got there
     // (apart from mods Silo can't park, which stay on whatever is switched to).
     let comboUndo: Partial<SwitchUndoOffer> = {};
-    if (comboBefore && (clean || reached(mods)) && (await deps.combine!.store.save(null)))
+    if (comboBefore && clean && (await deps.combine!.store.save(null)))
       comboUndo = combinationUndo(comboBefore, lastBefore);
     let snapshotId: number | null = null;
     if (previous.length > 0) {
@@ -1062,6 +1071,9 @@ export function createModSets(deps: ModSetsDeps): ModSets {
   return {
     get sets() {
       return sets;
+    },
+    get unread() {
+      return unread;
     },
     get lastApplied() {
       return last;

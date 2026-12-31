@@ -154,4 +154,12 @@ describe("SetMembershipDialog", () => {
     expect(screen.queryByRole("button", { name: "Untick all" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tick all" })).not.toBeInTheDocument();
   });
+
+  it("doesn't say there are no sets when Silo couldn't read them", () => {
+    render(SetMembershipDialog, {
+      props: { open: true, mods: [chosen[0]], sets: [], unread: true, currentId: null, active: new Set<string>(), onsave: vi.fn() },
+    });
+    expect(screen.queryByText("No mod sets yet")).not.toBeInTheDocument();
+    expect(screen.getByText("Silo couldn't read your mod sets")).toBeInTheDocument();
+  });
 });
