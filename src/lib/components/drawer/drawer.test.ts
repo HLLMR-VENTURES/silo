@@ -12,6 +12,7 @@ import { fileDateLabel } from "../../format";
 import {
   catalogCheckUpdates,
   catalogDetailByTech,
+  copyText,
   onCatalogLinked,
   revealInFolder,
   scanLog,
@@ -29,6 +30,7 @@ vi.mock("../../api", async (importOriginal) => ({
   revealInFolder: vi.fn(() => Promise.resolve()),
   setCuration: vi.fn(() => Promise.resolve()),
   onCatalogLinked: vi.fn(() => Promise.resolve(() => {})),
+  copyText: vi.fn(() => Promise.resolve()),
 }));
 
 beforeAll(() => {
@@ -120,7 +122,7 @@ async function settle() {
   await tick();
 }
 
-const header = () => screen.getByRole("heading", { level: 2 }).parentElement!;
+const header = () => screen.getByRole("heading", { level: 2 }).closest<HTMLElement>(".head")!;
 
 describe("drawer header badges", () => {
   it("shows no verdict for an unchecked mod, then Modified with the file count once checked", async () => {
@@ -390,6 +392,24 @@ describe("drawer actions", () => {
     expect(screen.getByRole("button", { name: "Copy Mod ID" })).toBeInTheDocument();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent?.trim());
     expect(headings).toEqual(["Details", "Integrity", "Source and updates", "My notes", "Category"]);
+  });
+});
+
+describe("copying a mod's title and author (#513)", () => {
+  it("has a copy button beside each", async () => {
+    render(ModDetail, props(entry(7)));
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "Copy title" }));
+    expect(copyText).toHaveBeenLastCalledWith("Mod 7");
+    await fireEvent.click(screen.getByRole("button", { name: "Copy author" }));
+    expect(copyText).toHaveBeenLastCalledWith("Someone");
+  });
+
+  it("offers no author to copy when the mod names none", async () => {
+    render(ModDetail, props(entry(8, { author: null })));
+    await settle();
+    expect(screen.getByText(/Unknown author/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy author" })).not.toBeInTheDocument();
   });
 });
 

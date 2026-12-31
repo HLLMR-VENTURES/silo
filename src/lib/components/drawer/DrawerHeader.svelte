@@ -1,11 +1,13 @@
 <script lang="ts">
-  // The drawer's header: icon, title, author · version, the verdict badges and Close.
+  // The drawer's header: icon, title, author · version (title and author each with a copy button,
+  // #513), the verdict badges and Close.
   // The title takes focus when the drawer opens (and when it switches to another mod), so a
   // screen reader announces the mod and Tab starts at the top: call focusTitle().
   import BadgeRow from "../library/BadgeRow.svelte";
   import IconButton from "../../ui/IconButton.svelte";
   import type { BadgeSpec } from "../library/rowBadges";
   import { displayVersion } from "../../format";
+  import { copyWithToast } from "../../copyWithToast";
 
   interface Props {
     title: string;
@@ -30,9 +32,26 @@
 <div class="head">
   {#if icon}<img class="icon" src={icon} alt="" />{/if}
   <div class="text">
-    <h2 class="title" tabindex="-1" bind:this={titleEl}>{title}</h2>
-    <div class="sub">
-      {author ?? "Unknown author"}{version ? ` · ${displayVersion(version)}` : ""}
+    <div class="line">
+      <h2 class="title" tabindex="-1" bind:this={titleEl}>{title}</h2>
+      <IconButton
+        icon="copy"
+        size="sm"
+        label="Copy title"
+        onclick={() => copyWithToast(title, "Title copied", "Silo couldn't copy the title.")}
+      />
+    </div>
+    <div class="line sub">
+      <span>{author ?? "Unknown author"}</span>
+      {#if author}
+        <IconButton
+          icon="copy"
+          size="sm"
+          label="Copy author"
+          onclick={() => copyWithToast(author, "Author copied", "Silo couldn't copy the author.")}
+        />
+      {/if}
+      {#if version}<span>· {displayVersion(version)}</span>{/if}
     </div>
     {#if badges.length > 0}
       <!-- The pills' explanations are hover tooltips; screen readers get them as text instead. -->
@@ -62,8 +81,18 @@
     flex: 1 1 auto;
     min-width: 0;
   }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .line > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .title {
     margin: 0;
+    min-width: 0;
     font-family: var(--font-display);
     font-size: var(--fs-xl);
     font-weight: 600;

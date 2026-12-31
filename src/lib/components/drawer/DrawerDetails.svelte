@@ -4,8 +4,7 @@
   // whether each is in the library.
   import Icon from "../../ui/Icon.svelte";
   import IconButton from "../../ui/IconButton.svelte";
-  import { toast } from "../../ui/toasts.svelte";
-  import { copyText } from "../../api";
+  import { copyWithToast } from "../../copyWithToast";
   import type { LogModHealth, ModEntry } from "../../types";
   import { plural, formatCount } from "../../plural";
   import { fileDateLabel, modSizeLabel } from "../../format";
@@ -40,14 +39,7 @@
     lastRun && lastRun.errors === 0 && lastRun.warnings - lastRun.benign > 0 ? lastRun.sample : "",
   );
 
-  async function copyId() {
-    try {
-      await copyText(mod.techName);
-      toast({ message: "Mod ID copied", tone: "success" });
-    } catch {
-      toast({ message: "Silo couldn't copy the Mod ID.", tone: "warn" });
-    }
-  }
+  const copyId = () => copyWithToast(mod.techName, "Mod ID copied", "Silo couldn't copy the Mod ID.");
 </script>
 
 <section class="sec" aria-labelledby="{uid}-details">

@@ -247,6 +247,7 @@
   import StatsPanel from "./lib/components/panels/StatsPanel.svelte";
   import UpdatesPanel from "./lib/components/panels/UpdatesPanel.svelte";
   import MySetsTab from "./lib/components/modsets/MySetsTab.svelte";
+  import SelectionCopyMenu from "./lib/components/SelectionCopyMenu.svelte";
   import SharedLinks from "./lib/components/modsets/SharedLinks.svelte";
   import ShareDialog from "./lib/components/modsets/ShareDialog.svelte";
   import SetMembershipDialog from "./lib/components/modsets/SetMembershipDialog.svelte";
@@ -1225,6 +1226,7 @@
     untrack(() => void setStore.loadCombination());
   });
 
+  let copyMenu = $state<ReturnType<typeof SelectionCopyMenu> | null>(null);
   let combineOpen = $state(false);
   function openCombine() {
     go("modSets", "sets");
@@ -4074,12 +4076,14 @@
     let linkedUnlisten: (() => void) | undefined;
     let closeUnlisten: (() => void) | undefined;
     // Suppress the WebView's built-in right-click menu (reload/inspect junk) app-wide,
-    // but keep the native cut/copy/paste menu inside editable fields. Our own row menu
-    // (ModListRow / ModCard → Menu) still opens; it sets its own handler on the row.
+    // but keep the native cut/copy/paste menu inside editable fields. Highlighted text gets our
+    // own Copy (#513). Our own row menu (ModListRow / ModCard → Menu) still opens; it sets its own
+    // handler on the row.
     const onCtx = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || t.closest("input, textarea, select"))) return;
       e.preventDefault();
+      copyMenu?.openFor(e);
     };
     window.addEventListener("contextmenu", onCtx);
     // Shared-set links (silo://collection?url=…) are heard before any startup work below, so one
@@ -4850,6 +4854,8 @@
           <ViewBoundary name="My sets">
             <MySetsTab
               sets={setStore.sets}
+              unread={setStore.unread}
+              onRetry={setStore.load}
               active={activeSet}
               library={libraryScanned ? libraryTechNames : undefined}
               state={setState}
@@ -5262,6 +5268,7 @@
       bind:open={membershipOpen}
       mods={membership.mods}
       sets={setStore.sets}
+      unread={setStore.unread}
       currentId={st.kind === "none" ? null : st.id}
       active={activeSet}
       lockReason={fgLock.reason}
@@ -5287,6 +5294,8 @@
       onapply={setStore.applyCombination}
     />
   {/if}
+
+  <SelectionCopyMenu bind:this={copyMenu} />
 
   {#if rowMenu && rowMenuSpec}
     <Menu

@@ -546,6 +546,19 @@ describe("My sets", () => {
     mySets({ sets: [] });
     expect(screen.getByText("No mod sets yet")).toBeInTheDocument();
   });
+
+  it("sets Silo couldn't read aren't shown as no sets, and can be read again", async () => {
+    const onRetry = vi.fn();
+    const combined = { name: "Combined sets", line: "Combined sets", strip: "Combined sets", resolution: null, drift: null };
+    mySets({ sets: [], unread: true, onRetry, combined, combinedIds: [1], onStopCombining: vi.fn(), onCombine: vi.fn(), state: { kind: "none" } });
+    expect(screen.queryByText("No mod sets yet")).not.toBeInTheDocument();
+    expect(screen.getByText("Silo couldn't read your mod sets")).toBeInTheDocument();
+    // Which sets are combined isn't known either.
+    expect(screen.queryByRole("button", { name: "Stop combining" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Combine sets…" })).toHaveAttribute("title", "Silo couldn't read your mod sets");
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Savegames", () => {

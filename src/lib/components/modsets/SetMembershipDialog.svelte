@@ -10,6 +10,7 @@
   import Button from "../../ui/Button.svelte";
   import Badge from "../../ui/Badge.svelte";
   import EmptyState from "../../ui/EmptyState.svelte";
+  import ErrorState from "../../ui/ErrorState.svelte";
   import { formatCount, plural } from "../../plural";
   import type { Loadout } from "../../types";
   import {
@@ -28,6 +29,8 @@
     mods: { techName: string; title?: string | null }[];
     /** Every saved set. */
     sets: Loadout[];
+    /** Silo couldn't read the sets, so an empty list doesn't mean none. */
+    unread?: boolean;
     /** The set you're on now (ActiveSetState's id), or null. */
     currentId: number | null;
     /** Tech names active now. */
@@ -49,6 +52,7 @@
     open = $bindable(false),
     mods,
     sets,
+    unread = false,
     currentId,
     active,
     lockReason = "",
@@ -126,7 +130,13 @@
 </script>
 
 <Dialog bind:open {title} {description} size="sm">
-  {#if rows.length === 0}
+  {#if unread}
+    <ErrorState
+      title="Silo couldn't read your mod sets"
+      body="Open Mod sets → My sets and choose Try again."
+      level={3}
+    />
+  {:else if rows.length === 0}
     <EmptyState
       icon="modSets"
       title="No mod sets yet"

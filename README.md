@@ -63,7 +63,8 @@ and mod sets you can switch between playthroughs.
 - **Find the problem mod** — when the log can't name the culprit, a guided search parks half
   your mods per test launch to isolate it, and safely restores your active set afterward. Maps
   stay on every round.
-- **Mod sets** — save your active mods as a set and switch between sets. Switching a mod on or off adds or removes its link in the
+- **Mod sets** — save your active mods as a set, switch between sets, or combine several (your
+  base mods plus one map's, say). Switching a mod on or off adds or removes its link in the
   game's flat folder right away (hardlinks for zips, junctions/symlinks for folder mods, copies
   where links aren't allowed, such as cloud-synced folders). Launch just starts the game.
   Organize files your zips into a local archive and shows every move before it touches a
