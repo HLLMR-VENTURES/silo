@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
 ### Added
 
 - **Mod sets → My sets → Combine sets** turns several saved sets on together: tick Base, Trucks
@@ -21,8 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Library: a Mod sets column and filter.** Each mod shows the saved sets it's in; click that to add
   it to or remove it from sets. **Mod sets** beside Filters shows the mods in any ticked set, or in
   none.
+- Combine sets, empty sets and the Mod sets column and filter were built by @dsmitty166. Thank you!
+  (#504)
 - **Copy a mod's title or author** with the buttons beside them in the mod's details, and right-click
   highlighted text anywhere in Silo for **Copy**. Suggested by jobyrns72. (#513)
+
+### Changed
+
+- Silo's other libraries are up to date.
 
 ### Fixed
 
@@ -1559,7 +1567,8 @@ First public beta.
   game-install discovery. Automatic mods-folder detection covers Windows and macOS;
   on Linux (Proton) the mods folder is set manually for now.
 
-[Unreleased]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.10...HEAD
+[Unreleased]: https://github.com/HLLMR-VENTURES/silo/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.10...v1.1.0
 [1.0.10]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.9...v1.0.10
 [1.0.9]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.8...v1.0.9
 [1.0.8]: https://github.com/HLLMR-VENTURES/silo/compare/v1.0.7...v1.0.8
