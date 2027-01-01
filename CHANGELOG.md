@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-31
+## [1.1.0] - 2027-01-01
 
 ### Added
 
@@ -50,11 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - `zbus` and `zvariant`, which Silo uses on Linux to open links and to keep to one running copy,
-  are updated to 5.19.2 and 5.15.2 for three advisories:
+  are updated to 5.19.3 and 5.15.2 for four advisories:
   [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724),
-  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740) and
-  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741). Another program on the
-  same computer could have cut Silo off from the desktop's message bus or used up its memory.
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740),
+  [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741) and
+  [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752). With the first three,
+  another program on the same computer could have cut Silo off from the desktop's message bus or
+  used up its memory. The fourth is a deadlock that Silo's use of `zbus` doesn't trigger.
   Windows and macOS builds don't include either library. (#508)
 
 ## [1.0.10] - 2026-12-22
